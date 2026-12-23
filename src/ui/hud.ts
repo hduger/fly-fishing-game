@@ -90,6 +90,7 @@ export class Hud {
   private buildMenu() {
     this.menu.innerHTML = `<div class="menu-in"><h1>Dead Drift</h1>
       <p class="lede">Read the current. Wait for the loop. Mend before the fly drags.</p>
+      <p class="slow" hidden><b>This will run slowly.</b> Your browser is not using your graphics chip. Turn on hardware acceleration (or graphics acceleration) in the browser's settings, then restart the browser.</p>
       <div class="beats" role="radiogroup" aria-label="Choose your water"></div>
       <button class="go">Wade in</button>
       <dl class="keys">${TOUCH ? `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt>Hold Mend up or down</dt><dd>flip line against the drag</dd></div><div><dt>Reel in</dt><dd>then wade closer</dd></div><div><dt>Nymphs</dt><dd>fish under the surface</dd></div><div class="warn"><dt>If something attacks</dt><dd>tap the letter you see, fast</dd></div>` : `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>mend up, down</dd></div><div><dt><kbd>W</kbd> <kbd>S</kbd></dt><dd>feed line, strip line</dd></div><div><dt><kbd>R</kbd></dt><dd>reel in, then wade</dd></div><div><dt><kbd>T</kbd></dt><dd>dry fly or nymph</dd></div><div><dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>nymph shallower, deeper</dd></div><div><dt><kbd>V</kbd></dt><dd>read the water</dd></div><div class="warn"><dt>If something attacks</dt><dd>press the key you see, fast</dd></div>`}</dl></div>`
@@ -144,6 +145,8 @@ export class Hud {
     this.play.append(this.place, tools, this.toast, box, this.coach, touch, legs)
   }
 
+  /** Says so in the menu when the browser is drawing without a graphics chip, since the player can fix that. */
+  noChip(v: boolean) { this.menu.querySelector<HTMLElement>('.slow')!.hidden = !v }
   showMenu(v: boolean) { this.menu.hidden = !v; this.play.hidden = v; if (v) this.journal.hidden = true }
   setBeat(b: Beat) { this.pick(b.id); this.place.innerHTML = `<b>${b.name}</b> <span>${b.time}</span>`; this.beat = b; this.note() }
   private note() { this.hatch.textContent = this.play.dataset.rig === 'nymph' ? this.beat.nymphNote : this.beat.hatchNote }

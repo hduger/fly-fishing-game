@@ -51,6 +51,10 @@ Every few minutes, at random, one of them comes for you. You hear brush move and
 - While developing (`npm run dev`), Shift+B sends for a bear and Shift+L for a mountain lion.
 - They leave you alone for the first 80 seconds, while you are fighting or landing a trout, and while the journal is open.
 
+### On slow computers
+
+The game watches its own frame rate and trades detail for speed: resolution first, then reflections, shadows, grass and distant trees. It has four levels (`LEVELS` in `src/render/scaler.ts`) and settles within a few seconds. If a browser is not using its graphics chip at all, the menu says so, because turning on hardware acceleration helps more than anything the game can do.
+
 ## Where things live
 
 - `src/game/line.ts`: fly line physics. Drag comes from the current pulling on each part of the line.

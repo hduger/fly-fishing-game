@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { U } from './env'
+import { LEVELS, type Level } from './scaler'
 import type { Water } from './water'
 
 const VS = 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }'
@@ -17,6 +18,9 @@ export class Pipeline {
   private b: THREE.WebGLRenderTarget[]
   private rcam = new THREE.PerspectiveCamera()
   private frame = 0
+  private level: Level = LEVELS[LEVELS.length - 1]
+  private size: [number, number] = [8, 8]
+  private stale = true
   private copy = quad('uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor=texture2D(t,vUv); }', { t: { value: null } })
   private bright = quad(/* glsl */ `uniform sampler2D t; uniform vec2 px; varying vec2 vUv; void main(){ vec3 c=vec3(0.);
     for(int i=0;i<4;i++){ vec2 o=vec2(i%2==0?-1.:1.,i<2?-1.:1.)*px; vec3 s=min(texture2D(t,vUv+o).rgb,vec3(14.)); c+=s*max(0.,max(s.r,max(s.g,s.b))-.92)/(1.+max(s.r,max(s.g,s.b))); } gl_FragColor=vec4(c*.25,1.); }`,
@@ -52,9 +56,24 @@ export class Pipeline {
     this.rcam.layers.set(0)
   }
 
+  setLevel(l: Level) {
+    this.level = l
+    if (this.main.samples !== l.msaa) { this.main.samples = l.msaa; this.main.dispose() }
+    this.resize(...this.size)
+  }
+
+  /** Draws the shadows once, off screen, for levels that then leave them alone. */
+  bakeShadows(scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
+    this.r.shadowMap.needsUpdate = true
+    this.reflect(cam)
+    this.r.setRenderTarget(this.refl); this.r.render(scene, this.rcam); this.r.setRenderTarget(null)
+    this.stale = true
+  }
+
   resize(w: number, h: number) {
     w = Math.max(8, Math.round(w)); h = Math.max(8, Math.round(h))
-    this.refl.setSize(w >> 1, h >> 1)
+    this.size = [w, h]; this.stale = true
+    this.refl.setSize(Math.max(8, Math.round(w * this.level.refl)), Math.max(8, Math.round(h * this.level.refl)))
     this.main.setSize(w, h)
     this.comp.setSize(w, h)
     this.b[0].setSize(w >> 2, h >> 2); this.b[1].setSize(w >> 2, h >> 2)
@@ -86,7 +105,7 @@ export class Pipeline {
     rcam.projectionMatrixInverse.copy(rcam.projectionMatrix).invert()
   }
 
-  /** Redraw shadows every frame, not every third: on something big and fast, late shadows flicker. */
+  /** Redraw shadows more often: on something big and fast, late shadows flicker. */
   quick = false
 
   render(scene: THREE.Scene, overlay: THREE.Scene, cam: THREE.PerspectiveCamera) {
@@ -95,9 +114,13 @@ export class Pipeline {
     cam.updateMatrixWorld()
     U.uEye.value.copy(cam.position)
     this.frame++
-    r.shadowMap.needsUpdate = this.quick || this.frame % 3 === 1
-    this.reflect(cam)
-    r.setRenderTarget(this.refl); r.clear(); r.render(scene, this.rcam)
+    const { shadow, shadowQuick, reflEvery } = this.level, due = this.quick ? shadowQuick : shadow
+    r.shadowMap.needsUpdate = due > 0 && this.frame % due === 0
+    if (this.stale || this.frame % reflEvery === 0) {
+      this.stale = false
+      this.reflect(cam)
+      r.setRenderTarget(this.refl); r.clear(); r.render(scene, this.rcam)
+    }
     r.setRenderTarget(this.main); r.clear(); r.render(scene, cam)
 
     r.setRenderTarget(this.comp)

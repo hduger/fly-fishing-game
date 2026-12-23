@@ -156,6 +156,8 @@ export interface Pose { rear: number; crouch: number; reach: number; jaw: number
 export const REST: Pose = { rear: 0, crouch: 0, reach: 0, jaw: 0, look: 0, turn: 0, gait: 0, stride: 0, limp: 0, swipe: 0, tail: 0 }
 
 export class Beast {
+  /** Draws one in `every` layers of fur, always with the outermost. */
+  coat: (every: number) => void = () => {}
   readonly root = new THREE.Group()
   private bones = {} as Record<Bone, THREE.Bone>
   private rest = {} as Record<Bone, THREE.Vector3>
@@ -201,7 +203,17 @@ export class Beast {
     for (const [a, b] of [[0, 1], [1, SHELLS]]) {
       const m = new THREE.SkinnedMesh(build(a, b), furMaterial(plan, a > 0))
       m.bind(skel, inv); m.frustumCulled = false; m.castShadow = a === 0; m.receiveShadow = true
-      if (a) m.layers.set(1) // the reflection does without the fur
+      if (a) {
+        m.layers.set(1) // the reflection does without the fur
+        const all = m.geometry.index!, one = idx.length
+        this.coat = (every) => {
+          const keep: number[] = []
+          for (let s = SHELLS - 2; s >= 0; s -= every) keep.unshift(s)
+          const ix = new Uint32Array(keep.length * one)
+          keep.forEach((s, i) => ix.set((all.array as Uint32Array).subarray(s * one, (s + 1) * one), i * one))
+          m.geometry.setIndex(every === 1 ? all : new THREE.BufferAttribute(ix, 1))
+        }
+      }
       this.root.add(m)
     }
     this.details(plan, flesh, joints)

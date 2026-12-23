@@ -23,7 +23,7 @@ function boulder(seed: number, detail: number) {
   return g
 }
 
-export function buildRocks(river: River) {
+export function buildRocks(river: River, eye: THREE.Vector3) {
   const group = new THREE.Group()
   const r = rng(river.beat.seed * 13 + 1)
   const mat = patch(new THREE.MeshStandardMaterial({ roughness: 0.95 }), {
@@ -45,11 +45,15 @@ export function buildRocks(river: River) {
     normal: /* glsl */ `{ vec2 e=vec2(.004,0.); vec2 u=vL.xz*1.6+vL.y; float h=texture2D(tNoise,u).g; vec2 d=vec2(texture2D(tNoise,u+e.xy).g-h,texture2D(tNoise,u+e.yx).g-h);
       normal=normalize(normal-(viewMatrix*vec4(d.x,0.,d.y,0.)).xyz*5.); }`,
   })
-  const geos = [boulder(1, 15), boulder(2, 15), boulder(3, 15), boulder(1, 4), boulder(2, 4), boulder(3, 4)]
+  // as many facets as you could make out from the closest you can wade to it
+  const DETAIL = [15, 9, 5, 4, 2], cut = (d: number[]) => d.flatMap((n) => [boulder(1, n), boulder(2, n), boulder(3, n)])
+  const geos = cut(DETAIL), rough = cut([5, 3, 2, 1, 1]), stones: THREE.InstancedMesh[] = []
   const lists: THREE.Matrix4[][] = geos.map(() => [])
   const put = (x: number, y: number, z: number, s: number, flat: number) => {
     const e = new THREE.Euler((r() - 0.5) * 0.4, r() * 6.283, (r() - 0.5) * 0.4)
-    lists[Math.floor(r() * 3) + (s > 0.36 ? 0 : 3)].push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(s, s * flat, s * (0.8 + r() * 0.3))))
+    const seen = s / Math.max(1, Math.hypot(x - eye.x, z - eye.z) - 7)
+    const d = s > 0.36 ? (seen > 0.09 ? 0 : seen > 0.035 ? 1 : seen > 0.014 ? 2 : 3) : seen > 0.02 ? 3 : 4
+    lists[Math.floor(r() * 3) + d * 3].push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(s, s * flat, s * (0.8 + r() * 0.3))))
   }
   for (const k of river.beat.rocks) {
     const z = k.n + zc(k.x), d = river.depthAt(k.x, k.n)
@@ -70,11 +74,13 @@ export function buildRocks(river: River) {
     put(x, y + s * 0.12, z, s, 0.6 + r() * 0.25)
   }
   lists.forEach((l, i) => {
+    if (!l.length) return
     const im = new THREE.InstancedMesh(geos[i], mat, l.length)
     l.forEach((mm, j) => im.setMatrixAt(j, mm))
     im.castShadow = im.receiveShadow = true
     im.frustumCulled = false
-    group.add(im)
+    im.userData.i = i
+    group.add(im); stones.push(im)
   })
 
   // one wind-thrown log reaching into the far seam
@@ -96,5 +102,9 @@ export function buildRocks(river: River) {
   m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(-0.62, -0.13, 0.77).normalize())
   m.castShadow = m.receiveShadow = true
   group.add(m)
-  return { group, dispose() { geos.forEach((g) => g.dispose()); mat.dispose(); log.dispose(); wood.dispose() } }
+  return {
+    group,
+    detail(step: 1 | 2) { for (const im of stones) im.geometry = (step === 1 ? geos : rough)[im.userData.i] },
+    dispose() { stones.forEach((im) => im.dispose()); geos.concat(rough).forEach((g) => g.dispose()); mat.dispose(); log.dispose(); wood.dispose() },
+  }
 }

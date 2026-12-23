@@ -5,7 +5,7 @@ import { Particles } from './game/tackle'
 import { bakeTextures } from './render/bake'
 import { U } from './render/env'
 import { Pipeline } from './render/pipeline'
-import { Scaler } from './render/scaler'
+import { LEVELS, Scaler } from './render/scaler'
 import { Water } from './render/water'
 import { Sound } from './ui/audio'
 import { Hud } from './ui/hud'
@@ -36,8 +36,16 @@ function boot() {
   const game = new Game(cam, water, parts, hud, snd)
   scene.add(game.group)
 
-  const best = Math.min(devicePixelRatio || 1, 1.5)
-  const res = new Scaler(best)
+  // sharp enough, without asking a small graphics chip to fill a 4K screen
+  const best = Math.min(devicePixelRatio || 1, 1.5, Math.max(0.6, Math.sqrt(3.2e6 / (innerWidth * innerHeight))))
+  const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info')
+  const chip = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+  /** The browser is drawing on the processor: hardware acceleration is off or missing. */
+  const software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(chip)
+  let kept = NaN
+  try { kept = Number(localStorage.getItem('dead-drift-rung') ?? NaN) } catch { /* private window */ }
+  const res = new Scaler(best, software ? 99 : Number.isInteger(kept) ? kept : undefined)
+  hud.noChip(software)
   let world: World | null = null
   const load = (id: string) => {
     const beat = BEATS.find((b) => b.id === id)!
@@ -49,7 +57,21 @@ function boot() {
     pipe.grade.uExp.value = beat.light.exposure
     hud.setBeat(beat)
     game.enter(world)
+    dress()
     res.settle() // building the scene is not a slow frame
+  }
+  /** Puts the present level of detail to work. */
+  const dress = () => {
+    const l = LEVELS[res.level]
+    if (!world) return
+    game.coat(l.fur); U.uLite.value = res.level ? 0 : 1
+    if (!l.shadow) {
+      // shadows of the full scenery, without anything that moves
+      world.detail(LEVELS[LEVELS.length - 1])
+      const out = [game.group, ...world.trout.map((t) => t.model.root)], was = out.map((o) => o.visible)
+      out.forEach((o) => { o.visible = false }); cam.updateMatrixWorld(); pipe.bakeShadows(scene, cam); out.forEach((o, i) => { o.visible = was[i] })
+    }
+    world.detail(l); pipe.setLevel(l)
   }
   /** Let the "walking in" state paint before the build blocks the thread. */
   const loadSoon = (id: string, then?: () => void) => {
@@ -66,6 +88,7 @@ function boot() {
     pipe.resize(innerWidth * res.scale, innerHeight * res.scale)
   }
   addEventListener('resize', resize); resize()
+  addEventListener('visibilitychange', () => res.settle()) // a pause is not a slow frame
 
   // ---------- input ----------
   const point = (e: PointerEvent) => game.cursor.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)
@@ -126,20 +149,30 @@ function boot() {
   hud.showMenu(true)
 
   const step = (dt: number) => { U.uTime.value += dt; game.update(dt) }
-  const draw = () => { pipe.quick = game.mode === 'attack'; pipe.render(scene, overlay, cam) }
+  const draw = () => {
+    const quick = game.mode === 'attack'
+    if (pipe.quick && !quick && !LEVELS[res.level].shadow) dress() // the animal's shadow should not stay behind
+    pipe.quick = quick; pipe.render(scene, overlay, cam)
+  }
   let last = performance.now()
   const frame = (now: number) => {
     requestAnimationFrame(frame)
     const dt = (now - last) / 1000
     last = now
     if (!world || dt <= 0 || (import.meta.env.DEV && (window as unknown as { dd: { hold: boolean } }).dd?.hold)) return
-    if (dt < 0.1 && res.update(dt)) resize() // before drawing: a resized canvas is blank until the next draw
-    step(Math.min(dt, 0.05))
+    const was = res.level
+    if (!document.hidden && res.update(dt)) { // before drawing: a resized canvas is blank until the next draw
+      if (res.level !== was) dress()
+      resize()
+    }
+    if (res.suits !== null && res.suits !== kept) { kept = res.suits; try { localStorage.setItem('dead-drift-rung', String(kept)) } catch { /* private window */ } }
+    // several short steps for one long frame, so a slow computer plays at the right speed
+    for (let left = Math.min(dt, 0.4); left > 1e-4; left -= 0.05) step(Math.min(left, 0.05))
     draw()
   }
   requestAnimationFrame(frame)
 
   // dev-only handle for stepping the game without waiting on real time
-  if (import.meta.env.DEV) Object.assign(window, { dd: { U, hold: false, game, step, pipe, load, renderer, cam, scene, water, hud, THREE, res, resize, get scale() { return res.scale }, get ms() { return res.ms }, draw } })
+  if (import.meta.env.DEV) Object.assign(window, { dd: { U, hold: false, game, step, pipe, load, renderer, cam, scene, water, hud, THREE, res, resize, dress, get scale() { return res.scale }, get ms() { return res.ms }, draw } })
 }
 boot()

@@ -394,6 +394,8 @@ export class Game {
   }
 
   // ---------- attacks ----------
+  /** Thins the fur when the going is slow. */
+  coat(every: number) { this.ambush.coat(every) }
   /** Something comes for you. Called at random while you fish quietly; in the middle of a cast it waits for the fly to land. */
   startAttack(kind: BeastId) { if (!this.ambush.attack && this.mode !== 'menu') this.due = kind }
   /** A key pressed while you are on your back. */

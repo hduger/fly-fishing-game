@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { Trout } from '../fish/trout'
 import { Hatch } from '../game/tackle'
 import { applyLight } from '../render/env'
+import { LEVELS, type Level } from '../render/scaler'
 import type { Beat } from './beats'
 import { rng } from './noise'
 import { buildPlants } from './plants'
@@ -21,6 +22,8 @@ export class World {
   readonly eye: THREE.Vector3
   readonly env: THREE.Texture
   private off: (() => void)[] = []
+  /** Thins out or fills in the scenery. */
+  detail: (l: Level) => void
 
   constructor(renderer: THREE.WebGLRenderer, beat: Beat) {
     applyLight(beat)
@@ -37,9 +40,11 @@ export class World {
     es.remove(sky)
 
     const terrain = buildTerrain(river, this.eye.x, this.eye.z)
-    const rocks = buildRocks(river)
+    const rocks = buildRocks(river, this.eye)
     const plants = buildPlants(renderer, river, this.eye)
-    this.group.add(sky, terrain, rocks.group, plants.group)
+    this.detail = (l) => { terrain.detail(l.ground); rocks.detail(l.ground); plants.detail(l) }
+    this.detail(LEVELS[LEVELS.length - 1])
+    this.group.add(sky, terrain.group, rocks.group, plants.group)
 
     const sun = new THREE.DirectionalLight(l.sun, l.sunI)
     const az = THREE.MathUtils.degToRad(l.sunAz), el = THREE.MathUtils.degToRad(l.sunEl)
@@ -62,7 +67,7 @@ export class World {
     this.overlay.add(hatch.points)
 
     this.off = [() => rocks.dispose(), () => plants.dispose(), () => ert.dispose(), () => sun.shadow.map?.dispose(),
-      () => { for (const m of [sky, terrain]) { m.geometry.dispose(); (m.material as THREE.Material).dispose() } },
+      () => { terrain.dispose(); sky.geometry.dispose(); (sky.material as THREE.Material).dispose() },
       () => { hatch.points.geometry.dispose(); (hatch.points.material as THREE.Material).dispose() },
       () => this.trout.forEach((t) => t.model.dispose())]
   }

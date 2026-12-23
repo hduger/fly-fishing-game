@@ -12,13 +12,15 @@ export const U = {
   uFogD: { value: 0.002 },
   uMist: { value: 0 },
   uEye: { value: new THREE.Vector3() },
+  /** 1 when the going is slow: shaders leave out the finer texture. */
+  uLite: { value: 0 },
   tNoise: { value: null as THREE.Texture | null },
   tPeb: { value: null as THREE.Texture | null },
   tPebN: { value: null as THREE.Texture | null },
 }
 
 export const ENV_GLSL = /* glsl */ `
-uniform float uTime,uFogD,uMist;
+uniform float uTime,uFogD,uMist,uLite;
 uniform vec3 uSunDir,uSunCol,uAmb,uFogCol,uFogSun;
 uniform sampler2D tNoise;
 vec3 aerial(vec3 c, vec3 w){
@@ -28,7 +30,8 @@ vec3 aerial(vec3 c, vec3 w){
   vec3 fc=mix(uFogCol,uFogSun,s*.85);
   c=mix(c,fc,min(f,.93));
   if(uMist>.01){
-    float n=texture2D(tNoise,w.xz*.011+vec2(uTime*.006,uTime*.002)).r*.75+texture2D(tNoise,w.xz*.037-vec2(uTime*.009,0.)).g*.45;
+    float n=texture2D(tNoise,w.xz*.011+vec2(uTime*.006,uTime*.002)).r*.75;
+    n+=uLite>.5?.22:texture2D(tNoise,w.xz*.037-vec2(uTime*.009,0.)).g*.45;
     float m=exp(-max(w.y,0.)*.42)*(1.-exp(-max(dist-13.,0.)*.022))*smoothstep(.25,.85,n+.12);
     c=mix(c,mix(uFogCol,uFogSun,.35+.5*s)*1.05,min(m*uMist,.86));
   }

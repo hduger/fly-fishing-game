@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { ENV_GLSL, U, patch } from '../render/env'
+import type { Level } from '../render/scaler'
 import { rng, smooth } from './noise'
 import { zc, type River } from './river'
 
@@ -188,7 +189,7 @@ const LEAF_LIGHT = (k: number) => /* glsl */ `{
   outgoingLight+=diffuseColor.rgb*uSunCol*(pow(max(dot(vd,uSunDir),0.),2.5)*${k.toFixed(2)}+.1);
 }`
 
-export interface Plants { group: THREE.Group; dispose(): void }
+export interface Plants { group: THREE.Group; detail(l: Level): void; dispose(): void }
 
 export function buildPlants(renderer: THREE.WebGLRenderer, river: River, eye: THREE.Vector3): Plants {
   const group = new THREE.Group()
@@ -254,6 +255,9 @@ export function buildPlants(renderer: THREE.WebGLRenderer, river: River, eye: TH
     n++
   }
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0)
+  const away = (t: Inst) => Math.hypot(t.x - eye.x, t.z - eye.z)
+  near.sort((a, b) => away(a) - away(b))
+  const models: { im: THREE.InstancedMesh; d: number[] }[] = []
   vars.forEach((v, vi) => {
     const list = near.filter((t) => t.v === vi)
     if (!list.length) return
@@ -265,7 +269,7 @@ export function buildPlants(renderer: THREE.WebGLRenderer, river: River, eye: TH
       })
       im.castShadow = true; im.receiveShadow = part === 'trunk'
       im.frustumCulled = false
-      group.add(im)
+      group.add(im); models.push({ im, d: list.map(away) })
     }
   })
 
@@ -293,25 +297,29 @@ export function buildPlants(renderer: THREE.WebGLRenderer, river: River, eye: TH
   const bg = new THREE.InstancedBufferGeometry()
   const pl = new THREE.PlaneGeometry(1, 1); pl.translate(0, 0.5, 0)
   bg.index = pl.index; bg.attributes.position = pl.attributes.position; bg.attributes.uv = pl.attributes.uv
-  far.sort((a, b) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(b.x - eye.x, b.z - eye.z)) // near first saves overdraw
-  const ip = new Float32Array(far.length * 4), iq = new Float32Array(far.length * 4), ic = new Float32Array(far.length * 3)
-  far.forEach((t, i) => {
+  // near trees have a picture too, to stand in for the model when the going is slow
+  const all = [...far, ...near].sort((a, b) => away(a) - away(b)), modelled = new Set(near) // near first saves overdraw
+  const ip = new Float32Array(all.length * 4), iq = new Float32Array(all.length * 4), ic = new Float32Array(all.length * 3), id = new Float32Array(all.length)
+  all.forEach((t, i) => {
     const v = vars[t.v]
     ip.set([t.x, t.y, t.z, t.v], i * 4)
     iq.set([v.w * t.s, v.h * 1.03 * t.s, t.rot > 3.14 ? 1 : -1, v.broad ? 1 : 0], i * 4)
     ic.set([t.tint.r, t.tint.g, t.tint.b], i * 3)
+    id[i] = modelled.has(t) ? away(t) : 1e4
   })
   bg.setAttribute('ip', new THREE.InstancedBufferAttribute(ip, 4))
   bg.setAttribute('iq', new THREE.InstancedBufferAttribute(iq, 4))
   bg.setAttribute('ic', new THREE.InstancedBufferAttribute(ic, 3))
-  bg.instanceCount = far.length
+  bg.setAttribute('id', new THREE.InstancedBufferAttribute(id, 1))
+  const uModel = { value: 99 }
+  bg.instanceCount = all.length
   const bm = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: { ...U, tA: { value: rt.texture } },
-    vertexShader: /* glsl */ `attribute vec4 ip,iq; attribute vec3 ic; varying vec2 vUv,vQ; varying vec3 vW,vC,vR; varying float vB; uniform vec3 uEye; uniform float uTime;
+    side: THREE.DoubleSide, uniforms: { ...U, tA: { value: rt.texture }, uModel },
+    vertexShader: /* glsl */ `attribute vec4 ip,iq; attribute vec3 ic; attribute float id; uniform float uModel; varying vec2 vUv,vQ; varying vec3 vW,vC,vR; varying float vB; uniform vec3 uEye; uniform float uTime;
       void main(){ vec3 f=uEye-ip.xyz; f.y=0.; f=normalize(f); vec3 r=vec3(f.z,0.,-f.x);
         vec3 w=ip.xyz+r*position.x*iq.x+vec3(0.,position.y*iq.y,0.); w+=r*sin(uTime*1.2+ip.x)*.02*position.y*position.y*iq.y*.12;
         vW=w; vQ=vec2(position.x*2.,position.y); vR=r; vC=ic; vB=iq.w; vUv=vec2((ip.w+.5+position.x*iq.z*.985)/${vars.length}.,position.y);
-        gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
+        gl_Position=id<uModel?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(w,1.); }`,
     fragmentShader: /* glsl */ `varying vec2 vUv,vQ; varying vec3 vW,vC,vR; varying float vB; uniform sampler2D tA; ${ENV_GLSL}
       void main(){ vec4 t=texture2D(tA,vUv,-.6);
         // small mips average the gaps in, so far trees would thin out to nothing without a boost
@@ -378,7 +386,7 @@ export function buildPlants(renderer: THREE.WebGLRenderer, river: River, eye: TH
     vertPars: 'uniform sampler2D tNoise;',
     normal: 'normal=normalize(vNormal);', light: LEAF_LIGHT(1.3),
   })
-  const GN = 9500, gi = new THREE.InstancedMesh(gg, gm, GN)
+  const GN = 9500, tufts: { m: THREE.Matrix4; c: THREE.Color; x: number }[] = []
   k = 0
   const gt = new THREE.Color()
   for (let t = 0; t < 60000 && k < GN; t++) {
@@ -388,17 +396,34 @@ export function buildPlants(renderer: THREE.WebGLRenderer, river: River, eye: TH
     if (Math.hypot(x - eye.x, z - eye.z) < 3) continue
     if (N.at(x * 0.25, n * 0.3 + 30) + (nb < 3 ? 0.4 : 0) < -0.12) continue
     const s = 0.7 + r() * 1.05
-    gi.setMatrixAt(k, m.compose(new THREE.Vector3(x, river.height(x, z) - 0.04, z), q.setFromAxisAngle(up, r() * 6.283), new THREE.Vector3(s * 1.25, s, s * 1.25)))
+    const mt = new THREE.Matrix4().compose(new THREE.Vector3(x, river.height(x, z) - 0.04, z), q.setFromAxisAngle(up, r() * 6.283), new THREE.Vector3(s * 1.25, s, s * 1.25))
     const dry = N.at(x * 0.09 + 3, z * 0.09) * 0.5 + 0.35 + beat.light.aspen * 0.35 + (r() - 0.5) * 0.35
     gt.setRGB(0.17, 0.24, 0.055).lerp(new THREE.Color(0.56, 0.43, 0.16), smooth(0.15, 0.8, dry))
-    gi.setColorAt(k++, gt)
+    tufts.push({ m: mt, c: gt.clone(), x }); k++
   }
-  gi.count = k; gi.frustumCulled = false; gi.receiveShadow = true
-  gi.layers.set(1) // too fine to matter in the reflection
-  group.add(gi)
+  // in stretches along the bank, so those out of sight can be skipped
+  const lawns: { im: THREE.InstancedMesh; n: number }[] = []
+  for (let x0 = -62; x0 < 32; x0 += 9.4) {
+    const l = tufts.filter((t) => t.x >= x0 && t.x < x0 + 9.4)
+    if (!l.length) continue
+    const gi = new THREE.InstancedMesh(gg, gm, l.length)
+    l.forEach((t, i) => { gi.setMatrixAt(i, t.m); gi.setColorAt(i, t.c) })
+    gi.computeBoundingSphere(); gi.boundingSphere!.radius += 1
+    gi.receiveShadow = true
+    gi.layers.set(1) // too fine to matter in the reflection
+    group.add(gi); lawns.push({ im: gi, n: l.length })
+  }
+  const allBushes = bi.count
 
   return {
     group,
+    detail(l) {
+      for (const { im, d } of models) im.count = d.filter((v) => v < l.trees).length
+      uModel.value = l.trees
+      bg.instanceCount = Math.round(all.length * l.forest)
+      bi.count = Math.round(allBushes * l.bushes)
+      for (const { im, n } of lawns) im.count = Math.round(n * l.grass)
+    },
     dispose() {
       group.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); if (o instanceof THREE.InstancedMesh) o.dispose() } })
       rt.dispose(); for (const t of [fir, lf, bark, white]) t.dispose()

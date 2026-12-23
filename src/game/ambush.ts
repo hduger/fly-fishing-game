@@ -47,6 +47,8 @@ export class Ambush {
     this.cancel(); this.world = world; this.warm = 3
     this.group.traverse((o) => { const m = o instanceof THREE.Mesh ? o.material : null; if (m instanceof THREE.MeshPhysicalMaterial || (m instanceof THREE.MeshStandardMaterial && m.metalness > 0.1)) { m.envMap = world.env; m.envMapIntensity = 0.9 } })
   }
+  /** Draws one in `every` layers of fur. */
+  coat(every: number) { this.beasts.bear.coat(every); this.beasts.lion.coat(every) }
   cancel() {
     this.snd.hush()
     this.attack = null; this.body = null; this.red = this.dark = this.flash = this.warm = 0

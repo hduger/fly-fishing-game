@@ -28,6 +28,8 @@ kbd { font: inherit; font-size: 0.82em; font-weight: 600; padding: 0.05em 0.42em
 .menu-in { width: min(31rem, 100vw); padding: 2rem clamp(1.25rem, 4vw, 4rem); box-sizing: content-box; max-width: calc(100vw - 2.5rem); }
 h1 { font-size: clamp(3.4rem, 8.5vw, 6.4rem); font-weight: 800; line-height: 0.88; letter-spacing: -0.025em; margin-left: -0.04em; }
 .lede { font-size: 1.22rem; line-height: 1.4; margin: 1.1rem 0 1.9rem; max-width: 26rem; }
+.slow { max-width: 30rem; margin: 0 0 1.4rem; padding: 0.8rem 1rem; border-radius: 0.4rem; background: var(--gold, #f7c64f); color: #1c2c27; line-height: 1.4; }
+.slow[hidden] { display: none; }
 .beats { border-top: 1px solid var(--line); }
 .beat { display: grid; grid-template-columns: 1fr auto; gap: 0.15rem 1rem; width: 100%; text-align: left; padding: 0.8rem 0.9rem; border-bottom: 1px solid var(--line); transition: background 0.18s; }
 .beat:hover { background: rgba(246, 239, 220, 0.08); }

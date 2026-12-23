@@ -138,7 +138,9 @@ export interface SwimUniforms { uPhase: { value: number }; uAmp: { value: number
 let shared: { body: THREE.BufferGeometry; upper: THREE.BufferGeometry; lower: THREE.BufferGeometry; eye: THREE.BufferGeometry; eyeT: THREE.Texture } | null = null
 
 /** Water eats most of the light on a holding fish. Give some back so it can be spotted from the bank. */
-const LIFT = 'outgoingLight*=1.+.95*smoothstep(.02,-.3,vW.y)+1.1*smoothstep(-.4,-1.1,vW.y); outgoingLight+=uFlash*(uSunCol*.5+uAmb*1.1)*vec3(1.,.97,.86);'
+const LIFT = `outgoingLight*=1.+.95*smoothstep(.02,-.3,vW.y)+1.1*smoothstep(-.4,-1.1,vW.y);
+  // a turning flank catches the light: brighter skin, not a new color, and only under water
+  float fl=uFlash*smoothstep(-.12,-.45,vW.y); outgoingLight+=fl*(uSunCol*.5+uAmb*1.1)*(diffuseColor.rgb*1.25+.07);`
 
 export class TroutModel {
   readonly root = new THREE.Group()

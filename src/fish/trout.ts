@@ -44,6 +44,8 @@ export class Trout {
   private fled = false
   private nerves = 0
   private seen = false
+  /** How brightly the flank should catch the light. Eased in `animate`, so it also fades on a hooked fish. */
+  private flash = 0
   /** Which way it bolts: -1 upstream, 1 downstream. */
   away: 1 | -1 = -1
   private f: Flow = { x: 0, z: 0, speed: 0 }
@@ -83,13 +85,14 @@ export class Trout {
   }
   /** Someone is still standing over its lie, so it stays gone. */
   stayAway() { if (this.state === 'spooked') this.t = Math.min(this.t, 13.5) }
-  hook() { this.go('hooked') }
+  hook() { this.go('hooked'); this.flash = 0 }
   release(at: THREE.Vector3) { this.pos.copy(at); this.from.copy(at); this.go('spooked'); this.wary = 1.3; this.fled = true; this.model.root.visible = true; this.roll = 0 }
 
   update(dt: number, river: River, fly: FlyInfo, ev: TroutEvents) {
     this.t += dt; this.nerves -= dt
     const sw = this.model.swim
-    let effort = 0.4, jaw = 0, flash = 0
+    let effort = 0.4, jaw = 0
+    this.flash = 0
     river.flow(this.pos.x, this.pos.z, this.f)
     const up = Math.atan2(this.f.z, -this.f.x) // face into the current
     if (this.state !== 'spooked') this.wary = Math.max(0, this.wary - dt * 0.035)
@@ -105,7 +108,7 @@ export class Trout {
         // now and then it tips over for a nymph and the flank flashes
         this.roll = this.low ? 1.05 * smooth(0.86, 1, Math.sin(this.wob * 1.05)) * Math.sign(Math.sin(this.wob * 0.31))
           : 0.75 * smooth(0.965, 1, Math.sin(this.wob * 0.83)) * Math.sign(Math.sin(this.wob * 0.31))
-        if (this.low) flash = smooth(0.45, 1.05, Math.abs(this.roll)) // the giveaway for a fish you cannot otherwise see
+        if (this.low) this.flash = smooth(0.45, 1.05, Math.abs(this.roll)) // the giveaway for a fish you cannot otherwise see
         this.watch(fly, dt, river)
         if (this.state === 'hold' && !this.low && this.t > this.next && this.wary < 0.4 && !(fly.active && Math.hypot(fly.x - this.pos.x, fly.z - this.pos.z) < 5)) {
           // sip a natural
@@ -172,7 +175,7 @@ export class Trout {
           // turns back to its lie with the nymph and the flank flashes; it feels the bead and spits it sooner
           const k = clamp(this.t / 1.2)
           this.pos.lerpVectors(this.from, this.lie, 0.6 * smooth(0, 1, k)); this.pitch *= 1 - damp(4, dt); this.face(up, 4, dt)
-          this.roll = Math.sin(Math.PI * k) * (this.lie.z > this.from.z ? 1 : -1); flash = Math.sin(Math.PI * k); effort = 0.8; jaw = 1 - smooth(0.05, 0.3, k)
+          this.roll = Math.sin(Math.PI * k) * (this.lie.z > this.from.z ? 1 : -1); this.flash = Math.sin(Math.PI * k); effort = 0.8; jaw = 1 - smooth(0.05, 0.3, k)
           if (this.t > 1.2) { ev.spat(this); this.from.copy(this.pos); this.wary += 0.2; this.go('refuse') }
           break
         }
@@ -209,7 +212,6 @@ export class Trout {
     if (this.state === 'hold' && (!fly.active || fly.x > this.pos.x + 1.5)) this.judged = this.seen = false
     const bed = river.height(this.pos.x, this.pos.z)
     if (this.state !== 'hooked' && this.pos.y < bed + 0.07 + this.len * 0.1) this.pos.y = bed + 0.07 + this.len * 0.1
-    sw.uFlash.value += (flash - sw.uFlash.value) * damp(10, dt)
     this.animate(dt, effort, jaw, sw)
   }
 
@@ -244,6 +246,7 @@ export class Trout {
   }
 
   animate(dt: number, effort: number, jaw: number, sw = this.model.swim) {
+    sw.uFlash.value += (this.flash - sw.uFlash.value) * damp(10, dt)
     sw.uAmp.value += (0.022 + 0.05 * Math.min(effort, 1.5) - sw.uAmp.value) * damp(5, dt)
     sw.uPhase.value += dt * (4 + effort * 13)
     let dy = this.yaw - this.lastYaw

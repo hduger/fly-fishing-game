@@ -17,6 +17,7 @@ export class World {
   readonly group = new THREE.Group()
   readonly overlay = new THREE.Group()
   readonly trout: Trout[]
+  /** Where the angler stands. Wading moves it. */
   readonly eye: THREE.Vector3
   readonly env: THREE.Texture
   private off: (() => void)[] = []

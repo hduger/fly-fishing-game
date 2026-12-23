@@ -39,6 +39,9 @@ export class Trout {
   private dur = 1
   private judged = false
   private fled = false
+  private nerves = 0
+  /** Which way it bolts: -1 upstream, 1 downstream. */
+  away: 1 | -1 = -1
   private f: Flow = { x: 0, z: 0, speed: 0 }
   private wob = Math.random() * 9
   private lastYaw = Math.PI
@@ -62,17 +65,24 @@ export class Trout {
   }
   get busy() { return this.state === 'inspect' || this.state === 'rise' || this.state === 'take' || this.state === 'hooked' }
 
+  /** True while it is leaving or hiding. */
+  get gone() { return this.state === 'spooked' }
+  /** Something is making it more nervous right now. */
+  get pressed() { return this.nerves > 0 }
   private go(s: TroutState) { this.state = s; this.t = 0 }
   spook(amount = 1) {
     if (this.state === 'hooked' || this.state === 'gone') return
+    this.nerves = 0.4
     this.wary = clamp(this.wary + amount * (0.6 + this.spec.wary * 0.6), 0, 1.4)
     if (this.wary > 0.9 && this.state !== 'spooked') { this.go('spooked'); this.from.copy(this.pos); this.fled = true }
   }
+  /** Someone is still standing over its lie, so it stays gone. */
+  stayAway() { if (this.state === 'spooked') this.t = Math.min(this.t, 13.5) }
   hook() { this.go('hooked') }
   release(at: THREE.Vector3) { this.pos.copy(at); this.from.copy(at); this.go('spooked'); this.wary = 1.3; this.fled = true; this.model.root.visible = true; this.roll = 0 }
 
   update(dt: number, river: River, fly: FlyInfo, ev: TroutEvents) {
-    this.t += dt
+    this.t += dt; this.nerves -= dt
     const sw = this.model.swim
     let effort = 0.4, jaw = 0
     river.flow(this.pos.x, this.pos.z, this.f)
@@ -148,11 +158,11 @@ export class Trout {
         break
       }
       case 'spooked': {
-        const out = this.lie.x - 9
+        const out = this.lie.x + this.away * 9
         if (this.t < 2.4) {
           const k = Math.pow(clamp(this.t / 2.2), 0.55)
           this.pos.set(lerp(this.from.x, out, k), lerp(this.from.y, this.lie.y - 0.1, k), this.from.z + zc(lerp(this.from.x, out, k)) - zc(this.from.x))
-          this.face(Math.PI, 9, dt); effort = 1.9 - k; this.pitch *= 1 - damp(4, dt)
+          this.face(this.away < 0 ? Math.PI : 0, 9, dt); effort = 1.9 - k; this.pitch *= 1 - damp(4, dt)
         } else {
           this.wary = Math.max(0, this.wary - dt * 0.05)
           const k = smooth(14, 22, this.t)

@@ -81,17 +81,22 @@ function boot() {
   addEventListener('pointercancel', () => game.release())
   addEventListener('contextmenu', (e) => e.preventDefault())
   addEventListener('wheel', (e) => { if (game.mode === 'drift') game.line.length = Math.min(21, Math.max(3.5, game.line.length - e.deltaY * 0.003)) }, { passive: true })
-  addEventListener('blur', () => { game.release(); game.mendUp(); game.feed = 0 })
+  addEventListener('blur', () => { game.release(); game.mendUp(); game.feed = 0; down.clear(); steer() })
+  // the same keys steer your feet while the line is in, and the line while it is out
+  const down = new Set<string>(), DIR: Record<string, [number, number]> = { a: [-1, 0], arrowleft: [-1, 0], d: [1, 0], arrowright: [1, 0], w: [0, 1], arrowup: [0, 1], s: [0, -1], arrowdown: [0, -1] }
+  const steer = () => { game.walk.x = game.walk.y = 0; for (const k of down) { game.walk.x += DIR[k][0]; game.walk.y += DIR[k][1] } }
   addEventListener('keydown', (e) => {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
     const k = e.key.toLowerCase()
     if (game.mode === 'menu') return
+    if (DIR[k]) { down.add(k); steer() }
     if (game.mode === 'landed') { if (k === 'enter' || k === ' ') { e.preventDefault(); game.letGo() } return }
     if (k === ' ') { e.preventDefault(); snd.start(); game.press() }
     else if (k === 'a' || k === 'arrowleft') game.mendDown(1)
     else if (k === 'd' || k === 'arrowright') game.mendDown(-1)
     else if (k === 'w' || k === 'arrowup') game.feed = 1
     else if (k === 's' || k === 'arrowdown') game.feed = -1
+    else if (k === 'r') { game.reelIn(); steer() }
     else if (k === 'v') hud.on.read()
     else if (k === 'j') hud.toggleJournal()
     else if (k === 'm') hud.on.sound()
@@ -100,6 +105,7 @@ function boot() {
   })
   addEventListener('keyup', (e) => {
     const k = e.key.toLowerCase()
+    if (down.delete(k)) steer()
     if (k === ' ') game.release()
     else if (['a', 'd', 'arrowleft', 'arrowright'].includes(k)) game.mendUp()
     else if (['w', 's', 'arrowup', 'arrowdown'].includes(k)) game.feed = 0
@@ -112,7 +118,7 @@ function boot() {
     sound: () => hud.setSound(snd.toggle()),
     menu: () => { game.toMenu(); hud.showMenu(true) },
     release: () => game.letGo(),
-    mendDown: (d) => game.mendDown(d), mendUp: () => game.mendUp(), feed: (d) => { game.feed = d },
+    mendDown: (d) => game.mendDown(d), mendUp: () => game.mendUp(), feed: (d) => { game.feed = d }, reel: () => game.reelIn(), walk: (x, y) => { game.walk.x = x; game.walk.y = y },
   }
   hud.setSound(false)
 

@@ -4,10 +4,11 @@ import { GLSL_ZC, type River } from './river'
 
 /** Polar grid centred on the angler: centimetre detail at your feet, mountains at the edge. */
 export function buildTerrain(river: River, cx: number, cz: number) {
-  const A = 440, R = 250, arc = THREE.MathUtils.degToRad(290)
+  const A = 540, R = 250, arc = Math.PI * 2 // all the way round, since the angler can walk
   const pos = new Float32Array((A + 1) * (R + 1) * 3)
   const rs: number[] = []
   for (let j = 0; j <= R; j++) rs.push(0.25 * Math.pow(2700 / 0.25, Math.pow(j / R, 0.86)))
+  rs[0] = 0 // close the middle: you can walk away and look back at it
   let k = 0
   for (let j = 0; j <= R; j++) for (let i = 0; i <= A; i++) {
     const a = -Math.PI / 2 - arc / 2 + (arc * i) / A

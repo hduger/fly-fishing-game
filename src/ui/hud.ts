@@ -12,6 +12,7 @@ export type Ring =
   | { kind: 'mend'; power: number; ideal: number; dir: 1 | -1 }
   | { kind: 'drift'; slack: number; drag: boolean; free: number }
   | { kind: 'take' }
+  | { kind: 'wade'; noise: number; depth: string; strain: number }
   | { kind: 'fight'; tension: number; danger: number; stamina: number; jump: boolean }
 
 const CREAM = '#f6efdc', GOLD = '#f5c451', RED = '#ff6242', TEAL = '#8fd6c4'
@@ -34,7 +35,8 @@ const TOUCH = matchMedia('(pointer: coarse)').matches
 /** The tips are written for keys and a mouse; phones have buttons instead. */
 const forTouch = (t: string) => t
   .replace('Hold A to', 'Hold Mend up to').replace('Hold D to', 'Hold Mend down to')
-  .replace('Hold W to feed line, or hold the mouse', 'Hold Feed for more line, or press the water')
+  .replace('Hold W to feed line, hold the mouse to cast again, or press R to reel in and wade', 'Hold Feed for more line, press the water to cast again, or reel in and wade')
+  .replace('wade closer with W A S D', 'wade closer with the buttons')
   .replace('Hold the mouse', 'Press and hold').replace('Click now', 'Tap now')
 
 export class Hud {
@@ -57,7 +59,7 @@ export class Hud {
   private soundBtn!: HTMLButtonElement
   on = {
     start: (_: string) => {}, fly: (_: FlyId) => {}, read: () => {}, sound: () => {}, menu: () => {}, release: () => {},
-    mendDown: (_: 1 | -1) => {}, mendUp: () => {}, feed: (_: number) => {}, preview: (_: string) => {},
+    mendDown: (_: 1 | -1) => {}, mendUp: () => {}, feed: (_: number) => {}, reel: () => {}, walk: (_x: number, _y: number) => {}, preview: (_: string) => {},
   }
 
   constructor() {
@@ -74,7 +76,7 @@ export class Hud {
       <p class="lede">Read the current. Wait for the loop. Mend before the fly drags.</p>
       <div class="beats" role="radiogroup" aria-label="Choose your water"></div>
       <button class="go">Wade in</button>
-      <dl class="keys">${TOUCH ? `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt>Hold Mend up or down</dt><dd>flip line against the drag</dd></div>` : `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>mend upstream, downstream</dd></div><div><dt><kbd>W</kbd> <kbd>S</kbd></dt><dd>feed line, strip line</dd></div><div><dt><kbd>V</kbd></dt><dd>read the water</dd></div>`}</dl></div>`
+      <dl class="keys">${TOUCH ? `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt>Hold Mend up or down</dt><dd>flip line against the drag</dd></div><div><dt>Reel in</dt><dd>then wade closer</dd></div>` : `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>mend upstream, downstream</dd></div><div><dt><kbd>W</kbd> <kbd>S</kbd></dt><dd>feed line, strip line</dd></div><div><dt><kbd>R</kbd></dt><dd>reel in, then wade with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd></div><div><dt><kbd>V</kbd></dt><dd>read the water</dd></div>`}</dl></div>`
     const list = this.menu.querySelector('.beats')!
     for (const b of BEATS) {
       const o = el('button', 'beat', `<span class="b-name">${b.name}</span><span class="b-time">${b.time}</span><span class="b-blurb">${b.blurb}</span>`)
@@ -102,23 +104,30 @@ export class Hud {
       this.flyBtns.set(f.id, x); row.append(x)
     })
     box.append(this.hatch, row)
-    const touch = el('div', 'touch')
+    const touch = el('div', 'touch line'), legs = el('div', 'touch wade')
+    for (const [t, x, y] of [['Upstream', -1, 0], ['Wade out', 0, 1], ['Back', 0, -1], ['Downstream', 1, 0]] as const) {
+      const b = el('button', '', t)
+      b.onpointerdown = (e) => { e.preventDefault(); this.on.walk(x, y) }; b.onpointerup = b.onpointercancel = () => this.on.walk(0, 0)
+      legs.append(b)
+    }
     for (const [t, d] of [['Mend up', 1], ['Mend down', -1]] as const) {
       const x = el('button', '', t)
       x.onpointerdown = (e) => { e.preventDefault(); this.on.mendDown(d) }; x.onpointerup = x.onpointercancel = () => this.on.mendUp()
       touch.append(x)
     }
     for (const [t, d] of [['Feed', 1], ['Strip', -1]] as const) { const x = el('button', '', t); x.onpointerdown = (e) => { e.preventDefault(); this.on.feed(d) }; x.onpointerup = x.onpointercancel = () => this.on.feed(0); touch.append(x) }
-    this.play.append(this.place, tools, this.toast, box, this.coach, touch)
+    const reel = el('button', '', 'Reel in'); reel.onclick = () => this.on.reel(); touch.append(reel)
+    this.play.append(this.place, tools, this.toast, box, this.coach, touch, legs)
   }
 
   showMenu(v: boolean) { this.menu.hidden = !v; this.play.hidden = v; if (v) this.journal.hidden = true }
   setBeat(b: Beat) { this.pick(b.id); this.place.innerHTML = `<b>${b.name}</b> <span>${b.time}</span>`; this.hatch.textContent = b.hatchNote }
   setFly(id: FlyId) { this.flyBtns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === id))) }
+  setMode(m: 'wade' | 'line' | '') { if (this.play.dataset.mode !== m) this.play.dataset.mode = m }
   setRead(v: boolean) { this.readBtn.setAttribute('aria-pressed', String(v)) }
   setSound(muted: boolean) { this.soundBtn.setAttribute('aria-pressed', String(!muted)) }
   busy(v: boolean) { document.body.classList.toggle('loading', v); this.menu.querySelector<HTMLButtonElement>('.go')!.textContent = v ? 'Walking in…' : 'Wade in' }
-  say(text: string) { const t = TOUCH ? forTouch(text) : text; if (this.coach.textContent !== t) this.coach.textContent = t; this.coach.classList.toggle('on', !!t) }
+  say(text: string) { const t = TOUCH ? forTouch(text) : text; if (t && this.coach.textContent !== t) this.coach.textContent = t; /* keep the old words while it fades */ this.coach.classList.toggle('on', !!t) }
   flash(t: string, bad = false) { this.toast.textContent = t; this.toast.className = `toast on${bad ? ' bad' : ''}`; this.toastT = 2.6 }
   stroke(g: Grade) { this.word({ perfect: 'Perfect', good: 'Good', early: 'Too early', late: 'Too late' }[g], g === 'perfect' ? GOLD : g === 'good' ? CREAM : RED) }
   word(g: string, col = CREAM) { this.grade = { t: 0, g, col } }
@@ -150,7 +159,7 @@ export class Hud {
   }
 
   /** Gauge drawn around the cursor, so your eyes stay on the water. */
-  draw(dt: number, x: number, y: number, r: Ring, marks: { land?: { x: number; y: number; ok: boolean }; fly?: { x: number; y: number; drag: boolean } }) {
+  draw(dt: number, x: number, y: number, r: Ring, marks: { land?: { x: number; y: number; ok: boolean }; fly?: { x: number; y: number; drag: boolean }; wary?: { x: number; y: number; k: number }[] }) {
     const { c } = this
     if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.toast.classList.remove('on')
     c.clearRect(0, 0, innerWidth, innerHeight)
@@ -170,6 +179,10 @@ export class Hud {
       const m = marks.fly
       c.fillStyle = m.drag ? RED : CREAM
       c.beginPath(); c.moveTo(m.x, m.y - 13); c.lineTo(m.x - 5, m.y - 21); c.lineTo(m.x + 5, m.y - 21); c.fill()
+    }
+    for (const m of marks.wary ?? []) { // a nervous trout: the arc closes as it makes up its mind
+      c.strokeStyle = 'rgba(246,239,220,.3)'; c.lineWidth = 3; c.beginPath(); c.arc(m.x, m.y - 24, 9, 0, TAU); c.stroke()
+      c.strokeStyle = m.k > 0.6 ? RED : GOLD; c.beginPath(); c.arc(m.x, m.y - 24, 9, A0, A0 + m.k * TAU); c.stroke()
     }
     if (r.kind === 'cast') {
       const span = 1.42, f = (v: number) => A0 + (clamp(v / span)) * TAU
@@ -194,6 +207,13 @@ export class Hud {
       arc(0, TAU, 'rgba(246,239,220,.2)', 2.5)
       if (s > 0.01) arc(A0, A0 + s * TAU, r.drag ? RED : s < 0.2 ? GOLD : CREAM, 3.5)
       label(r.drag ? 'Dragging' : r.free > 0.8 ? `${r.free.toFixed(1)} s clean` : '', R + 23, r.drag ? RED : CREAM)
+    } else if (r.kind === 'wade') {
+      // outer arc: the noise you make. Inner arc: how hard the current leans on you.
+      const a = Math.PI * 0.75, w = Math.PI * 1.5
+      arc(a, a + w, 'rgba(246,239,220,.22)', 4)
+      arc(a, a + w * clamp(r.noise, 0.01, 1), r.noise > 0.55 ? RED : r.noise > 0.3 ? GOLD : CREAM, 5)
+      if (r.strain > 0.25) arc(a, a + w * r.strain, r.strain > 0.8 ? RED : TEAL, 2.5, R * 0.76)
+      label(r.noise > 0.55 ? 'Loud' : r.depth, R + 22, r.noise > 0.55 ? RED : CREAM)
     } else if (r.kind === 'take') {
       const p = (performance.now() / 260) % 1
       arc(0, TAU, GOLD, 5); c.globalAlpha = 1 - p; arc(0, TAU, GOLD, 3, R + p * 26); c.globalAlpha = 1

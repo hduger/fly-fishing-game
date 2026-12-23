@@ -51,6 +51,12 @@ export class Sound {
   crack() { this.burst('highpass', 3000, 1800, 0.7, 0.3, 0.07, 0.002) }
   perfect() { this.tone(660, 662, 0.05, 0.22, 'triangle'); this.tone(990, 992, 0.03, 0.28, 'triangle', 0.05) }
   dimple() { this.burst('bandpass', 900, 420, 3, 0.14, 0.16); this.tone(420, 190, 0.05, 0.11) }
+  /** Gravel on the bank, slosh in the water. */
+  step(depth: number, stride: number) {
+    const g = 0.5 + stride * 0.9
+    if (depth < 0.05) this.burst('bandpass', 2600, 1500, 0.9, 0.05 * g, 0.12, 0.012)
+    else { this.burst('lowpass', 950 + stride * 700, 320, 0.8, 0.13 * g, 0.42, 0.09); this.burst('bandpass', 1900, 900, 1.4, 0.035 * g, 0.3, 0.12) }
+  }
   sip() { this.burst('bandpass', 700, 300, 2.4, 0.3, 0.24, 0.02); this.tone(300, 105, 0.12, 0.17) }
   splash(p = 1) { this.burst('lowpass', 2600, 420, 0.6, 0.42 * p, 0.55 + p * 0.3, 0.012); this.burst('bandpass', 1500, 700, 1, 0.2 * p, 0.8, 0.05) }
   click() { this.burst('bandpass', 2300, 2000, 5, 0.11, 0.022, 0.001) }

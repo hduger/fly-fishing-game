@@ -5,8 +5,9 @@ import type { Sound } from '../ui/audio'
 import type { Catch, Hud, Ring } from '../ui/hud'
 import { clamp, damp, lerp, smooth } from '../world/noise'
 import { zc, type Flow } from '../world/river'
-import type { World } from '../world/scene'
+import { EYE_H, type World } from '../world/scene'
 import { FLIES, type FlyId } from './flies'
+import { MAX_PUSH, Wader, depthName, noticeRange } from './wade'
 import { FlyLine, N, gradeStroke, loopTime, type Grade } from './line'
 import { LineRibbon, type Particles, Rod, buildFly } from './tackle'
 
@@ -24,6 +25,8 @@ export class Game {
   /** Cursor in -1..1, y up. */
   cursor = new THREE.Vector2(0, -0.1)
   read = false
+  /** Which way the player wants to wade: x downstream, y out from the bank. */
+  readonly walk = { x: 0, y: 0 }
   feed = 0
   private fly: THREE.Group
   private flyId: FlyId = 'adams'
@@ -53,6 +56,12 @@ export class Game {
   private mends = 0
   private bob = 0
   private hands = 0
+  private wader!: Wader
+  private ground = 0
+  private fightClick = 0
+  private waded = 0
+  private wadeT = 9
+  private spot = new THREE.Vector2()
   private wake = 0
   private menuT = 0
 
@@ -72,9 +81,18 @@ export class Game {
     this.hud.hideCatch()
     this.snd.river(world.river.beat.baseSpeed + 0.4)
     this.aim.set(-3, 0, zc(-3) - 1)
+    this.bank()
   }
-  begin() { this.reset(); this.mode = 'ready'; this.casts = this.catches.length ? 9 : 0 }
-  toMenu() { this.mode = 'menu'; this.hud.hideCatch(); this.net.visible = false; this.fish = null; this.charge = -1 }
+  /** Back to where you walked in. */
+  private bank() {
+    const { river, eye } = this.world
+    this.wader = new Wader(river)
+    this.ground = river.height(0, this.wader.z)
+    this.walk.x = this.walk.y = 0; this.wadeT = 9
+    eye.set(0, EYE_H, this.wader.z)
+  }
+  begin() { this.bank(); this.reset(); this.mode = 'ready'; this.casts = this.catches.length ? 9 : 0 }
+  toMenu() { this.bank(); this.mode = 'menu'; this.hud.hideCatch(); this.net.visible = false; this.fish = null; this.charge = -1 }
 
   private reset() {
     this.mode = 'ready'; this.held = false; this.charge = -1; this.free = 0; this.falses = 0
@@ -104,6 +122,12 @@ export class Game {
     if (!this.held) return
     this.held = false
     if (this.mode === 'back') { this.judge(); this.stroke('fwd') }
+  }
+  /** Bring the line in, which frees your hands to wade. */
+  reelIn() {
+    if (this.mode !== 'drift' && this.mode !== 'fall') return
+    this.mode = 'ready'; this.charge = -1; this.free = 0; this.falses = 0; this.held = false
+    this.snd.swish(0.2)
   }
   mendDown(dir: 1 | -1) { if ((this.mode === 'drift' || this.mode === 'fall') && this.charge < 0) { this.charge = 0; this.chargeDir = dir } }
   mendUp() {
@@ -219,8 +243,9 @@ export class Game {
     const n = river.toN(t.pos.x, t.pos.z), w = river.halfWidth(t.pos.x)
     if (n < -w + 1.3) k.heading = lerp(k.heading, -0.5, dt * 6)
     if (n > w - 2.2) k.heading = lerp(k.heading, 1.4, dt * 6)
-    if (t.pos.x > 9) k.heading = lerp(k.heading, 2.4, dt * 5)
-    if (t.pos.x < -14) k.heading = lerp(k.heading, 0.6, dt * 5)
+    if (oz > -0.8) k.heading = lerp(k.heading, 1.4, dt * 7) // keep it in front of you
+    if (ox > 9) k.heading = lerp(k.heading, 2.4, dt * 5)
+    if (ox < -14) k.heading = lerp(k.heading, 0.6, dt * 5)
 
     const sp = (running ? 1.5 + size * 1.25 : 0.3) * (0.3 + 0.7 * k.stamina)
     river.flow(t.pos.x, t.pos.z, this.f)
@@ -297,7 +322,7 @@ export class Game {
 
   private land() {
     const t = this.fish!
-    this.mode = 'landed'; this.landT = 0; this.held = false
+    this.mode = 'landed'; this.landT = 0; this.held = false; this.clearSpot()
     const c: Catch = { species: t.spec.id, inches: t.inches, lb: t.lb, beat: this.world.river.beat.id, fly: this.flyId, at: Date.now() }
     const best = this.catches.every((o) => o.species !== c.species || o.inches < c.inches)
     this.catches.push(c)
@@ -308,6 +333,15 @@ export class Game {
     this.net.scale.setScalar(t.len)
     this.hud.showCatch(c, best)
     this.line.hang(this.rod.tip, 1.5)
+  }
+  /** Open water in front of you to net the fish in, clear of boulders. */
+  private clearSpot() {
+    const { eye, river } = this.world
+    for (const [dx, dz] of [[-0.6, -2.1], [-1.7, -2], [0.8, -2.1], [-0.6, -3], [-2.8, -1.8], [2, -2]]) {
+      const x = eye.x + dx, z = eye.z + dz
+      this.spot.set(x, z)
+      if (river.height(x, z) < -0.12 && river.beat.rocks.every((r) => Math.hypot(x - r.x, z - zc(r.x) - r.n) > r.r * 1.2 + 0.7)) return
+    }
   }
   letGo() {
     if (this.mode !== 'landed' || !this.fish) return
@@ -328,6 +362,7 @@ export class Game {
     const { cam, line, rod } = this
     this.bob += dt; this.st += dt; this.landT += dt; this.flick.t += dt
 
+    if (this.mode !== 'menu' && this.mode !== 'landed') this.updateWade(dt)
     this.updateCamera(dt, eye)
     if (this.mode !== 'menu' && this.mode !== 'landed') this.updateAim(dt, river, eye)
 
@@ -351,7 +386,7 @@ export class Game {
     if (this.flick.t < 0.5) { const q = Math.sin(Math.PI * clamp(this.flick.t / 0.5)); elv += 30 * q; rodAz += -this.flick.dir * 0.42 * q }
     if (this.charge >= 0) rodAz += this.chargeDir * 0.16 * clamp(this.charge)
     if (this.kick.lengthSq() > 1e-4) { load.add(this.kick); this.kick.multiplyScalar(Math.exp(-dt * 13)) }
-    const g = new THREE.Vector3(eye.x + grip.x * cy - grip.z * sy, cam.position.y + grip.y, eye.z + grip.x * sy + grip.z * cy)
+    const g = new THREE.Vector3(cam.position.x + grip.x * cy - grip.z * sy, cam.position.y + grip.y, cam.position.z + grip.x * sy + grip.z * cy)
     // fighting a fish, the hands come up so the reel stays in the corner of the view at any zoom
     this.hands += ((this.mode === 'fight' ? 1 : 0) - this.hands) * damp(4, dt)
     if (this.hands > 0.002) {
@@ -373,6 +408,7 @@ export class Game {
       if (this.st > this.T * 1.0 + Math.max(0.2, 0.27 * this.T)) this.present()
     } else if (this.mode === 'fall' || this.mode === 'drift') {
       if (this.feed) line.length = clamp(line.length + this.feed * 1.8 * dt, 3.5, 21)
+      if (this.feed < 0 && line.length <= 3.5) { this.reelIn(); this.walk.x = this.walk.y = 0 } // still holding strip, not asking to walk
       if (this.charge >= 0) this.charge = Math.min(1, this.charge + dt / 0.8)
       const mouth = this.world.trout.find((t) => t.state === 'take')
       line.simulate(dt, rod.tip, river)
@@ -380,7 +416,8 @@ export class Game {
       if (this.mode === 'drift') this.updateDrift(dt)
       if (mouth) { const m = mouth.mouth, j = (N - 1) * 3; line.p[j] = m.x; line.p[j + 1] = Math.min(m.y, -0.02); line.p[j + 2] = m.z }
     } else if (this.mode === 'ready' || this.mode === 'menu' || this.mode === 'landed') {
-      line.length = 2.1
+      if (line.length > 2.2) { this.rod.crank.rotation.x += dt * 14; if ((this.fightClick += dt * 13) > 1) { this.fightClick = 0; this.snd.click() } }
+      line.length = Math.max(2.1, line.length - dt * (3 + line.length))
       line.simulate(dt, rod.tip, river)
     } else if (this.mode === 'fight') this.updateFight(dt)
 
@@ -421,8 +458,8 @@ export class Game {
   }
 
   private updateLanded(dt: number) {
-    const t = this.fish!, { eye } = this.world, l = t.len
-    t.pos.set(eye.x - 0.6, l * 0.115 + Math.sin(this.bob * 1.4) * 0.006, eye.z - 2.1)
+    const t = this.fish!, l = t.len
+    t.pos.set(this.spot.x, l * 0.115 + Math.sin(this.bob * 1.4) * 0.006, this.spot.y)
     t.yaw = Math.PI + 0.2 + Math.sin(this.bob * 0.5) * 0.16
     t.pitch = 0.04 + Math.sin(this.bob * 0.9) * 0.015; t.roll = -0.12
     const tired = Math.max(0, Math.sin(this.bob * 0.7) - 0.86) * 5
@@ -431,9 +468,35 @@ export class Game {
     if (Math.random() < dt * 5) { this.parts.splash(t.pos.x + (Math.random() - 0.5) * l * 0.6, l * 0.02, t.pos.z + 0.03, 1, 0.12); this.water.ring(t.pos.x + (Math.random() - 0.5) * l * 0.7, t.pos.z + 0.03, 0.05, 0.3) }
   }
 
+  // ---------- wading ----------
+  private updateWade(dt: number) {
+    const { river, eye, trout } = this.world, w = this.wader
+    const free = this.mode === 'ready'
+    const ev = w.update(dt, free ? this.walk.x : 0, free ? this.walk.y : 0)
+    this.wadeT = w.speed > 0.05 ? 0 : this.wadeT + dt
+    if (ev === 'step') { this.waded++; this.snd.step(w.depth, w.stride); if (w.depth > 0.05) this.water.ring(w.x, w.z, 0.08 + w.noise * 0.3, 0.7) }
+    else if (ev === 'slip') { this.hud.word('Slipped', '#ff6242'); this.snd.splash(0.6); this.water.ring(w.x, w.z - 0.4, 0.5, 1); this.parts.splash(w.x, 0, w.z - 0.9, 22, 1.8); this.kick.set(0, -0.3, 0.2) }
+    else if (ev) this.hud.word(ev === 'deep' ? 'Too deep to stand' : 'Too fast to stand', '#ff6242')
+    // knees and a short rocking step; you sink with the riverbed
+    const y = EYE_H + 0.75 * (river.height(w.x, w.z) - this.ground)
+    eye.x = w.x; eye.z = w.z
+    eye.y += (y + 0.022 * Math.min(1, w.speed) * Math.sin((w.gait / 0.55) * Math.PI * 2) - eye.y) * damp(7, dt)
+
+    for (const t of trout) {
+      if (t.state === 'hooked') continue
+      const lie = t.state === 'spooked' ? t.lie : t.pos, dx = w.x - lie.x, dz = w.z - lie.z
+      const n = river.toN(lie.x, lie.z), d = Math.hypot(dx, dz), R = noticeRange(dx, dz, w.noise, river.foam(lie.x, n), t.spec.wary)
+      if (d > R) continue
+      if (t.state === 'spooked') { t.stayAway(); continue }
+      t.away = dx < 0 ? 1 : -1
+      t.spook((0.2 + 0.9 * (1 - d / R)) * dt)
+      if (t.gone) { this.hud.flash(w.noise > 0.35 ? 'It felt you coming' : 'It saw you', true); this.water.ring(t.pos.x, t.pos.z, 0.3, 0.9); this.snd.dimple() }
+    }
+  }
+
   private updateCamera(dt: number, eye: THREE.Vector3) {
     const { cam } = this
-    let yaw = -0.44 + this.cursor.x * 0.62, pitch = -0.19 + this.cursor.y * 0.13, fov = 54, k = 2.6
+    let yaw = -0.44 + this.cursor.x * 0.7, pitch = -0.19 + this.cursor.y * 0.13, fov = 54, k = 2.6
     const pos = new THREE.Vector3(eye.x, eye.y + Math.sin(this.bob * 0.9) * 0.006, eye.z)
     if (this.mode === 'menu') {
       this.menuT += dt
@@ -451,7 +514,7 @@ export class Game {
     }
     this.yaw += (yaw - this.yaw) * damp(k, dt); this.pitch += (pitch - this.pitch) * damp(k, dt); this.fov += (fov - this.fov) * damp(2.2, dt)
     if (cam.position.distanceTo(pos) > 30) cam.position.copy(pos)
-    cam.position.lerp(pos, damp(this.mode === 'landed' ? 3.4 : 4.5, dt))
+    cam.position.lerp(pos, damp(this.mode === 'landed' ? 3.4 : this.mode === 'ready' && cam.position.distanceTo(pos) < 0.8 ? 12 : 4.5, dt))
     cam.rotation.set(this.pitch, -this.yaw, 0, 'YXZ')
     cam.fov = cam.aspect < 1 ? this.fov * 1.25 : this.fov
     cam.updateProjectionMatrix(); cam.updateMatrixWorld()
@@ -467,7 +530,7 @@ export class Game {
     const l = Math.hypot(dx, dz), c = clamp(l, 4.2, 18); dx *= c / l; dz *= c / l
     let x = eye.x + dx, z = eye.z + dz
     const w = river.halfWidth(x) - 0.3
-    z = Math.max(z, zc(x) - w); x = clamp(x, -17, 14)
+    z = Math.max(z, zc(x) - w); x = clamp(x, eye.x - 17, eye.x + 14)
     this.aim.x += (x - this.aim.x) * damp(14, dt); this.aim.z += (z - this.aim.z) * damp(14, dt)
   }
 
@@ -496,10 +559,17 @@ export class Game {
       if (this.charge >= 0) { if (this.mends < 4) tip = 'Release in the green to flip the line without moving the fly.' }
       else if (this.mode === 'drift' && novice) {
         if (r.need > 0.14 && (slack < 0.9 || drag)) tip = r.dir > 0 ? 'The current is pulling your line ahead of the fly. Hold A to mend upstream.' : 'Slow water is holding your line back. Hold D to mend downstream.'
-        else if (this.landT > 1) tip = 'Good drift. Hold W to feed line, or hold the mouse to pick up and cast again.'
+        else if (this.landT > 1) tip = 'Good drift. Hold W to feed line, hold the mouse to cast again, or press R to reel in and wade.'
       }
       if (this.mode === 'drift') marks.fly = { ...this.px(line.fly), drag }
-    } else if (this.mode === 'ready' && this.casts < 3) tip = 'Point at a rising trout, a few feet upstream of it. Hold the mouse to start your back cast.'
+    } else if (this.mode === 'ready') {
+      const w = this.wader
+      if (this.wadeT < 1.4) ring = { kind: 'wade', noise: w.noise, depth: depthName(w.depth), strain: clamp(w.push / MAX_PUSH) }
+      if (this.waded && this.waded < 14) tip = 'Short steps are quiet. Long strides push waves that trout feel.'
+      else if (this.casts < 3) tip = this.waded ? 'Hold the mouse to cast. Aim a few feet upstream of a rising trout.' : 'Hold the mouse to cast a few feet upstream of a rising trout, or wade closer with W A S D.'
+    }
+    marks.wary = world.trout.filter((t) => t.wary > 0.12 && t.pressed && t.state !== 'hooked' && !t.gone).map((t) => ({ ...this.px({ x: t.pos.x, y: 0, z: t.pos.z }), k: clamp(t.wary / 0.9) }))
+    this.hud.setMode(this.mode === 'ready' ? 'wade' : this.mode === 'drift' || this.mode === 'fall' ? 'line' : '')
     if (this.mode !== 'landed') this.hud.say(this.mode === 'menu' ? '' : tip)
     this.hud.draw(dt, (this.cursor.x * 0.5 + 0.5) * innerWidth, (-this.cursor.y * 0.5 + 0.5) * innerHeight, this.mode === 'menu' || this.mode === 'landed' ? { kind: 'none' } : ring, marks)
     ;(document.getElementById('ring') as HTMLElement).style.visibility = this.mode === 'menu' || this.mode === 'landed' ? 'hidden' : ''

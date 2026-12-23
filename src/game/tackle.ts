@@ -110,13 +110,12 @@ export class Rod {
       const hang = 0.0085 - i * 0.0004
       const basis = new THREE.Matrix4().makeBasis(A, B, T)
       g.quaternion.setFromRotationMatrix(basis)
-      g.position.lerpVectors(P[i0], P[i0 + 1], q - i0).addScaledVector(B, -hang * Math.sign(B.y || 1))
+      g.position.lerpVectors(P[i0], P[i0 + 1], q - i0).addScaledVector(B, hang) // B points to the underside, like the reel
       const w = g.children[0]
-      w.position.set(0, hang * Math.sign(B.y || 1), 0); w.rotation.x = Math.PI / 2; w.scale.set(r * 1.3, 1, r * 1.3)
+      w.position.set(0, -hang, 0); w.rotation.x = Math.PI / 2; w.scale.set(r * 1.3, 1, r * 1.3)
     })
     this.handle.position.copy(grip).addScaledVector(d, -0.04)
-    A.copy(side); B.crossVectors(d, A) // d is the rod axis; reel hangs opposite B
-    if (B.y > 0) { B.negate(); A.negate() }
+    A.copy(side).negate() // d is the rod axis; this puts the reel under the rod and keeps it there past vertical
     this.handle.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(A, d, new THREE.Vector3().crossVectors(A, d)))
     this.tip.copy(P[SEG])
   }

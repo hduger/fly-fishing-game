@@ -52,6 +52,7 @@ export class Game {
   private casts = 0
   private mends = 0
   private bob = 0
+  private hands = 0
   private wake = 0
   private menuT = 0
 
@@ -239,11 +240,11 @@ export class Game {
       const reel = (running ? 0.25 : 1.25) * (1.25 - 0.55 * k.stamina)
       vx -= ux * reel; vz -= uz * reel
       k.click += dt * 9 * (running ? 0.4 : 1)
-      this.rod.crank.rotation.y -= dt * 8
+      this.rod.crank.rotation.x += dt * 8 // x is the spindle; this way winds line on
     } else {
       want = 0.17 + Math.max(0, rad) * 0.09 * size - Math.max(0, -rad) * 0.2 - (running ? 0 : 0.085)
       k.click += Math.max(0, rad) * dt * 17
-      this.rod.crank.rotation.y += Math.max(0, rad) * dt * 16
+      this.rod.crank.rotation.x -= Math.max(0, rad) * dt * 16
     }
     if (k.click > 1) { k.click %= 1; this.snd.click() }
     k.tension += (Math.max(0, want) - k.tension) * damp(jumping ? 9 : 4.2, dt)
@@ -351,6 +352,13 @@ export class Game {
     if (this.charge >= 0) rodAz += this.chargeDir * 0.16 * clamp(this.charge)
     if (this.kick.lengthSq() > 1e-4) { load.add(this.kick); this.kick.multiplyScalar(Math.exp(-dt * 13)) }
     const g = new THREE.Vector3(eye.x + grip.x * cy - grip.z * sy, cam.position.y + grip.y, eye.z + grip.x * sy + grip.z * cy)
+    // fighting a fish, the hands come up so the reel stays in the corner of the view at any zoom
+    this.hands += ((this.mode === 'fight' ? 1 : 0) - this.hands) * damp(4, dt)
+    if (this.hands > 0.002) {
+      const h = 0.27, deep = h / Math.tan(deg(cam.fov) / 2)
+      const up = new THREE.Vector3(h * Math.min(cam.aspect * 0.62, 1.1), -h * 0.42, -deep).applyMatrix4(cam.matrixWorld)
+      g.lerp(up, this.hands)
+    }
     rod.update(dt, g, elv, rodAz, load, stiff)
     rod.group.visible = this.mode !== 'landed'
 

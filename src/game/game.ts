@@ -6,13 +6,15 @@ import type { Catch, Hud, Ring } from '../ui/hud'
 import { clamp, damp, lerp, smooth } from '../world/noise'
 import { zc, type Flow } from '../world/river'
 import { EYE_H, type World } from '../world/scene'
+import { Ambush } from './ambush'
+import { BEASTS, Prowl, type Attack, type BeastId } from './attack'
 import { DRY, FLIES, NYMPHS, flySpec, isNymph, type FlyId } from './flies'
 import { NymphRig } from './nymph'
 import { MAX_PUSH, Wader, depthName, noticeRange } from './wade'
 import { FlyLine, N, gradeStroke, loopTime, type Grade } from './line'
 import { LineRibbon, type Particles, Rod, Tippet, buildFly, buildIndicator } from './tackle'
 
-type Mode = 'menu' | 'ready' | 'back' | 'fwd' | 'fall' | 'drift' | 'fight' | 'landed'
+type Mode = 'menu' | 'ready' | 'back' | 'fwd' | 'fall' | 'drift' | 'fight' | 'landed' | 'attack' | 'mauled'
 const SAVE = 'dead-drift'
 const deg = THREE.MathUtils.degToRad
 
@@ -73,22 +75,33 @@ export class Game {
   private spot = new THREE.Vector2()
   private wake = 0
   private menuT = 0
+  private ambush: Ambush
+  private prowl = new Prowl()
+  private fate: Attack | null = null
+  private roll = 0
+  /** Seconds since you last touched anything, and where the cursor was then. */
+  private idle = 0
+  private lastCursor = new THREE.Vector2()
 
   constructor(private cam: THREE.PerspectiveCamera, private water: Water, private parts: Particles, private hud: Hud, private snd: Sound) {
     this.fly = buildFly(FLIES[0])
     this.group.add(this.rod.group, this.ribbon.mesh, this.fly, this.bobber, this.tippet.line, this.net)
     this.net.visible = false
+    this.ambush = new Ambush(water, parts, snd)
+    this.group.add(this.ambush.group)
     try { this.catches = JSON.parse(localStorage.getItem(SAVE) ?? '[]') } catch { this.catches = [] }
     hud.catches = this.catches
     hud.setFly(this.flyId); hud.setDepth(this.rig.tether)
   }
   private get nymph() { return isNymph(this.flyId) }
+  /** Rod and line are out of sight: a trout is in the net, or you are on your back. */
+  private get stowed() { return this.mode === 'landed' || this.mode === 'attack' || this.mode === 'mauled' }
 
   enter(world: World) {
     this.world = world
     this.fish = null
     this.net.visible = false
-    this.hud.hideCatch()
+    this.hud.hideCatch(); this.ambush.enter(world)
     this.snd.river(world.river.beat.baseSpeed + 0.4)
     this.aim.set(-3, 0, zc(-3) - 1)
     this.bank()
@@ -101,15 +114,15 @@ export class Game {
     this.walk.x = this.walk.y = 0; this.wadeT = 9
     eye.set(0, EYE_H, this.wader.z)
   }
-  begin() { this.bank(); this.reset(); this.mode = 'ready'; this.casts = this.catches.length ? 9 : 0 }
-  toMenu() { this.bank(); this.mode = 'menu'; this.hud.hideCatch(); this.net.visible = false; this.fish = null; this.charge = -1 }
+  begin() { this.bank(); this.reset(); this.prowl.reset(); this.mode = 'ready'; this.casts = this.catches.length ? 9 : 0 }
+  toMenu() { this.ambush.cancel(); this.hud.prompt(null); this.hud.hurt(0, 0, 0); this.roll = 0; this.bank(); this.mode = 'menu'; this.hud.hideCatch(); this.net.visible = false; this.fish = null; this.charge = -1 }
 
   private reset() {
     this.mode = 'ready'; this.held = false; this.charge = -1; this.free = 0; this.falses = 0
     this.line.hang(this.rod.tip, 2.1); this.rig.hang(this.line.fly); this.dip = 0
   }
   setFly(id: FlyId) {
-    if (id === this.flyId || this.mode === 'fight' || this.mode === 'landed') return
+    if (id === this.flyId || this.mode === 'fight' || this.stowed) return
     this.flyId = id
     this.group.remove(this.fly)
     this.fly.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose() } })
@@ -126,7 +139,7 @@ export class Game {
   swapRig(to = !this.nymph) { if (to !== this.nymph) this.setFly(this.last[to ? 'nymph' : 'dry']) }
   /** Slide the indicator: + fishes deeper. */
   setDepth(dir: number) {
-    if (!this.nymph || this.mode === 'fight' || this.mode === 'landed') return
+    if (!this.nymph || this.mode === 'fight' || this.stowed) return
     this.rig.adjust(dir); this.hud.setDepth(this.rig.tether); this.snd.click()
   }
 
@@ -379,6 +392,41 @@ export class Game {
     this.hud.flash('Back it goes')
   }
 
+  // ---------- attacks ----------
+  /** Something comes for you. Called at random while you fish quietly. */
+  startAttack(kind: BeastId) { if (!this.ambush.attack && (this.mode === 'ready' || this.mode === 'drift')) this.ambush.start(kind) }
+  /** A key pressed while you are on your back. */
+  react(k: string) {
+    if (this.mode === 'mauled') { if ((k === ' ' || k === 'enter') && this.landT > 0.6) this.revive() }
+    else if (this.mode === 'attack') this.ambush.press(k)
+  }
+  revive() {
+    if (this.mode !== 'mauled') return
+    this.hud.hideCatch(); this.hud.hurt(0, 0, 0); this.ambush.cancel(); this.roll = 0
+    this.bank(); this.reset(); this.prowl.reset()
+    this.hud.flash('Back on the bank')
+  }
+  private updateAttack(dt: number) {
+    const { ambush, hud } = this
+    if (this.held || this.walk.x || this.walk.y || this.feed || this.lastCursor.distanceToSquared(this.cursor) > 1e-6) { this.idle = 0; this.lastCursor.copy(this.cursor) } else this.idle += dt
+    const calm = (this.mode === 'ready' || this.mode === 'drift') && this.charge < 0 && this.idle < 25 && !hud.reading && !this.world.trout.some((t) => t.busy)
+    if (!ambush.attack) { const k = this.prowl.update(dt, calm); if (k) this.startAttack(k) }
+    // hooked up while it was still creeping in: it thinks better of it
+    if (ambush.attack?.phase === 'stalk' && (this.mode === 'fight' || this.mode === 'landed' || this.mode === 'menu')) { ambush.cancel(); this.prowl.reset(Prowl.SAFE / 2) }
+    this.fate = ambush.attack ?? this.fate
+    const ev = ambush.update(dt, this.cam, this.yaw, this.pitch)
+    if (ev === 'struck') {
+      this.mode = 'attack'; this.held = false; this.charge = -1; this.free = 0
+      hud.toggleJournal(false); hud.quiet(true); hud.say('')
+      this.near(this.world.eye.x, this.world.eye.z, 8, 1)
+    } else if (ev === 'saved') {
+      hud.quiet(false); this.reset(); this.prowl.reset()
+      hud.flash(`You shot the ${BEASTS[this.fate!.kind].name}. That was close.`)
+    } else if (ev === 'mauled') { this.mode = 'mauled'; this.landT = 0; hud.showMauled(this.fate!) }
+    if (this.mode === 'attack' || this.mode === 'mauled') hud.prompt(ambush.attack)
+    hud.hurt(ambush.red, ambush.dark * 0.9, ambush.white)
+  }
+
   // ---------- frame ----------
   private toScreen(p: { x: number; y: number; z: number }) { return new THREE.Vector3(p.x, p.y, p.z).project(this.cam) }
   private px(p: { x: number; y: number; z: number }) { const s = this.toScreen(p); return { x: (s.x * 0.5 + 0.5) * innerWidth, y: (-s.y * 0.5 + 0.5) * innerHeight } }
@@ -388,9 +436,11 @@ export class Game {
     const { cam, line, rod } = this
     this.bob += dt; this.st += dt; this.landT += dt; this.flick.t += dt
 
-    if (this.mode !== 'menu' && this.mode !== 'landed') this.updateWade(dt)
+    this.updateAttack(dt)
+    if (this.mode !== 'menu' && !this.stowed) this.updateWade(dt)
     this.updateCamera(dt, eye)
-    if (this.mode !== 'menu' && this.mode !== 'landed') this.updateAim(dt, river, eye)
+    this.ambush.hold(cam)
+    if (this.mode !== 'menu' && !this.stowed) this.updateAim(dt, river, eye)
 
     // --- rod ---
     const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw)
@@ -421,7 +471,7 @@ export class Game {
       g.lerp(up, this.hands)
     }
     rod.update(dt, g, elv, rodAz, load, stiff)
-    rod.group.visible = this.mode !== 'landed'
+    rod.group.visible = !this.stowed
 
     // --- line ---
     const a = this.az(), ux = Math.sin(a), uz = -Math.cos(a)
@@ -464,12 +514,12 @@ export class Game {
     const at = this.nymph && this.mode !== 'fight' ? this.rig : ff
     this.fly.position.set(at.x, at.y + (this.mode === 'drift' && at.y > 0 ? 0.004 : 0), at.z)
     this.fly.rotation.y = Math.atan2(j.z - ff.z, ff.x - j.x) + Math.PI
-    this.fly.visible = this.mode !== 'landed'
+    this.fly.visible = !this.stowed
     this.placeIndicator(dt)
-    this.ribbon.mesh.visible = this.mode !== 'landed'
+    this.ribbon.mesh.visible = !this.stowed
     this.ribbon.uniforms.uHot.value += ((this.mode === 'drift' && line.drag > 0.16 ? 0.75 : this.mode === 'fight' ? smooth(0.7, 1, this.fight.tension) : 0) - this.ribbon.uniforms.uHot.value) * damp(6, dt)
     this.ribbon.update(line)
-    this.water.uniforms.uReveal.value += ((this.read && this.mode !== 'landed' && this.mode !== 'menu' ? 1 : 0) - this.water.uniforms.uReveal.value) * damp(6, dt)
+    this.water.uniforms.uReveal.value += ((this.read && !this.stowed && this.mode !== 'menu' ? 1 : 0) - this.water.uniforms.uReveal.value) * damp(6, dt)
     this.water.update(dt, river)
     this.parts.update(dt)
     this.updateHud(dt)
@@ -492,7 +542,7 @@ export class Game {
     } else this.dip *= Math.exp(-dt * 5)
   }
   private placeIndicator(dt: number) {
-    const { line, rig, bobber, tippet } = this, on = this.nymph && this.mode !== 'landed'
+    const { line, rig, bobber, tippet } = this, on = this.nymph && !this.stowed
     bobber.visible = tippet.line.visible = on
     if (!on) return
     let e = line.fly
@@ -559,6 +609,12 @@ export class Game {
 
   private updateCamera(dt: number, eye: THREE.Vector3) {
     const { cam } = this
+    if (this.mode === 'attack' || this.mode === 'mauled') {
+      const v = this.ambush.view
+      this.yaw = v.yaw; this.pitch = v.pitch; this.roll = v.roll; this.fov = v.fov
+      cam.position.copy(v.pos); this.lens(); return
+    }
+    this.roll *= Math.exp(-dt * 5)
     let yaw = -0.44 + this.cursor.x * 0.7, pitch = -0.19 + this.cursor.y * 0.13, fov = 54, k = 2.6
     const pos = new THREE.Vector3(eye.x, eye.y + Math.sin(this.bob * 0.9) * 0.006, eye.z)
     if (this.mode === 'menu') {
@@ -578,7 +634,11 @@ export class Game {
     this.yaw += (yaw - this.yaw) * damp(k, dt); this.pitch += (pitch - this.pitch) * damp(k, dt); this.fov += (fov - this.fov) * damp(2.2, dt)
     if (cam.position.distanceTo(pos) > 30) cam.position.copy(pos)
     cam.position.lerp(pos, damp(this.mode === 'landed' ? 3.4 : this.mode === 'ready' && cam.position.distanceTo(pos) < 0.8 ? 12 : 4.5, dt))
-    cam.rotation.set(this.pitch, -this.yaw, 0, 'YXZ')
+    this.lens()
+  }
+  private lens() {
+    const { cam } = this
+    cam.rotation.set(this.pitch, -this.yaw, this.roll, 'YXZ')
     cam.fov = cam.aspect < 1 ? this.fov * 1.25 : this.fov
     cam.updateProjectionMatrix(); cam.updateMatrixWorld()
     this.ribbon.uniforms.uPx.value = (2 * Math.tan(deg(cam.fov) / 2)) / innerHeight
@@ -648,9 +708,9 @@ export class Game {
     }
     marks.wary = world.trout.filter((t) => t.wary > 0.12 && t.pressed && t.state !== 'hooked' && !t.gone).map((t) => ({ ...this.px({ x: t.pos.x, y: 0, z: t.pos.z }), k: clamp(t.wary / 0.9) }))
     this.hud.setMode(this.mode === 'ready' ? 'wade' : this.mode === 'drift' || this.mode === 'fall' ? 'line' : '')
-    if (this.mode !== 'landed') this.hud.say(this.mode === 'menu' ? '' : tip)
-    this.hud.draw(dt, (this.cursor.x * 0.5 + 0.5) * innerWidth, (-this.cursor.y * 0.5 + 0.5) * innerHeight, this.mode === 'menu' || this.mode === 'landed' ? { kind: 'none' } : ring, marks)
-    ;(document.getElementById('ring') as HTMLElement).style.visibility = this.mode === 'menu' || this.mode === 'landed' ? 'hidden' : ''
+    if (!this.stowed) this.hud.say(this.mode === 'menu' ? '' : tip)
+    this.hud.draw(dt, (this.cursor.x * 0.5 + 0.5) * innerWidth, (-this.cursor.y * 0.5 + 0.5) * innerHeight, this.mode === 'menu' || this.stowed ? { kind: 'none' } : ring, marks)
+    ;(document.getElementById('ring') as HTMLElement).style.visibility = this.mode === 'menu' || this.stowed ? 'hidden' : ''
   }
 }
 

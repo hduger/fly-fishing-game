@@ -86,13 +86,16 @@ export class Pipeline {
     rcam.projectionMatrixInverse.copy(rcam.projectionMatrix).invert()
   }
 
+  /** Redraw shadows every frame, not every third: on something big and fast, late shadows flicker. */
+  quick = false
+
   render(scene: THREE.Scene, overlay: THREE.Scene, cam: THREE.PerspectiveCamera) {
     const { r, water } = this
     const wu = water.uniforms
     cam.updateMatrixWorld()
     U.uEye.value.copy(cam.position)
     this.frame++
-    r.shadowMap.needsUpdate = this.frame % 3 === 1
+    r.shadowMap.needsUpdate = this.quick || this.frame % 3 === 1
     this.reflect(cam)
     r.setRenderTarget(this.refl); r.clear(); r.render(scene, this.rcam)
     r.setRenderTarget(this.main); r.clear(); r.render(scene, cam)

@@ -8,7 +8,7 @@ Play it at https://hduger.github.io/fly-fishing-game/. Every push to `main` is t
 npm install
 npm run dev      # http://localhost:5210
 npm run build    # static site in dist/
-npm test         # mending, casting rhythm, wading and nymphs
+npm test         # mending, casting rhythm, wading, nymphs and attacks
 ```
 
 ## How to play
@@ -27,6 +27,7 @@ npm test         # mending, casting rhythm, wading and nymphs
 | Change fly | 1 to 4 | tap a fly |
 | Dry flies or nymphs | T | Dry flies / Nymphs |
 | Fish the nymph shallower / deeper | Q / E | minus / plus |
+| Shoot whatever is on top of you | the key on screen: F, G, X or C | tap that letter |
 
 Release each stroke when the line has straightened: more line out means a longer wait. When a hooked trout runs or jumps, let go.
 
@@ -41,12 +42,22 @@ The biggest trout in each river hold near the bottom and never rise. Watch for t
 - Mend as usual. Drag on the indicator lifts the nymph.
 - When the indicator dips, set the hook at once. A small bob is the nymph ticking the bottom; a trout pulls it under.
 
+### Bears and mountain lions
+
+Every few minutes, at random, one of them comes for you. You hear brush move and a growl behind you, then it knocks you flat. A key appears, and you have 1.5 seconds to press it and shoot.
+
+- The key is different each time. Pressing one of the other three wastes the shot; any other key is ignored.
+- If you miss, you wake up back on the bank. Your journal is never touched.
+- They leave you alone for the first 80 seconds, while you are fighting or landing a trout, and while the journal is open.
+
 ## Where things live
 
 - `src/game/line.ts`: fly line physics. Drag comes from the current pulling on each part of the line.
 - `src/game/game.ts`: casting, drift, fight and camera
 - `src/game/nymph.ts`: how a weighted nymph sinks, drifts, ticks and snags under its indicator
 - `src/game/wade.ts`: footing, depth, the noise you make, and how far off trout notice you
+- `src/game/attack.ts`: when an animal attacks, the keys and the timing. `ambush.ts` stages it.
+- `src/beasts/`: the bear and the mountain lion, sculpted from soft shapes, with a skeleton and fur
 - `src/world/beats.ts`: the three stretches of river (currents, rocks, light, where trout hold)
 - `src/fish/`: trout anatomy, skin painting and behaviour
 - `src/render/`: water shader and image pipeline

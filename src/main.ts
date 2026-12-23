@@ -5,6 +5,7 @@ import { Particles } from './game/tackle'
 import { bakeTextures } from './render/bake'
 import { U } from './render/env'
 import { Pipeline } from './render/pipeline'
+import { Scaler } from './render/scaler'
 import { Water } from './render/water'
 import { Sound } from './ui/audio'
 import { Hud } from './ui/hud'
@@ -36,7 +37,7 @@ function boot() {
   scene.add(game.group)
 
   const best = Math.min(devicePixelRatio || 1, 1.5)
-  let scale = Math.min(best, 1), ms = 16, cool = 3
+  const res = new Scaler(best)
   let world: World | null = null
   const load = (id: string) => {
     const beat = BEATS.find((b) => b.id === id)!
@@ -48,7 +49,7 @@ function boot() {
     pipe.grade.uExp.value = beat.light.exposure
     hud.setBeat(beat)
     game.enter(world)
-    ms = 16; cool = 3 // building the scene is not a slow frame
+    res.settle() // building the scene is not a slow frame
   }
   /** Let the "walking in" state paint before the build blocks the thread. */
   const loadSoon = (id: string, then?: () => void) => {
@@ -60,17 +61,11 @@ function boot() {
   // ---------- resolution follows frame time ----------
   const resize = () => {
     renderer.setPixelRatio(1)
-    renderer.setSize(Math.round(innerWidth * scale), Math.round(innerHeight * scale), false)
+    renderer.setSize(Math.round(innerWidth * res.scale), Math.round(innerHeight * res.scale), false)
     cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix()
-    pipe.resize(innerWidth * scale, innerHeight * scale)
+    pipe.resize(innerWidth * res.scale, innerHeight * res.scale)
   }
   addEventListener('resize', resize); resize()
-  const adapt = (dt: number) => {
-    ms += (dt * 1000 - ms) * 0.05
-    if ((cool -= dt) > 0) return
-    const next = ms > 20.5 ? Math.max(0.55, scale * 0.87) : ms < 17.4 && scale < best ? Math.min(best, scale * 1.08) : scale
-    if (Math.abs(next - scale) > 0.01) { const up = next > scale; scale = next; resize(); cool = up ? 6 : 1.5 } else cool = 1
-  }
 
   // ---------- input ----------
   const point = (e: PointerEvent) => game.cursor.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)
@@ -89,6 +84,7 @@ function boot() {
     const k = e.key.toLowerCase()
     if (game.mode === 'menu') return
     if (DIR[k]) { down.add(k); steer() }
+    if (game.mode === 'attack' || game.mode === 'mauled') { if (k === ' ') e.preventDefault(); if (k === 'escape') hud.on.menu(); else game.react(k); return }
     if (game.mode === 'landed') { if (k === 'enter' || k === ' ') { e.preventDefault(); game.letGo() } return }
     if (k === ' ') { e.preventDefault(); snd.start(); game.press() }
     else if (k === 'a' || k === 'arrowleft') game.mendDown(1)
@@ -119,7 +115,7 @@ function boot() {
     read: () => { game.read = !game.read; hud.setRead(game.read) },
     sound: () => hud.setSound(snd.toggle()),
     menu: () => { game.toMenu(); hud.showMenu(true) },
-    release: () => game.letGo(),
+    release: () => game.letGo(), react: (k) => game.react(k), revive: () => game.revive(),
     mendDown: (d) => game.mendDown(d), mendUp: () => game.mendUp(), feed: (d) => { game.feed = d }, reel: () => game.reelIn(), walk: (x, y) => { game.walk.x = x; game.walk.y = y },
   }
   hud.setSound(false)
@@ -128,19 +124,20 @@ function boot() {
   hud.showMenu(true)
 
   const step = (dt: number) => { U.uTime.value += dt; game.update(dt) }
+  const draw = () => { pipe.quick = game.mode === 'attack'; pipe.render(scene, overlay, cam) }
   let last = performance.now()
   const frame = (now: number) => {
     requestAnimationFrame(frame)
     const dt = (now - last) / 1000
     last = now
     if (!world || dt <= 0 || (import.meta.env.DEV && (window as unknown as { dd: { hold: boolean } }).dd?.hold)) return
+    if (dt < 0.1 && res.update(dt)) resize() // before drawing: a resized canvas is blank until the next draw
     step(Math.min(dt, 0.05))
-    pipe.render(scene, overlay, cam)
-    if (dt < 0.1) adapt(dt)
+    draw()
   }
   requestAnimationFrame(frame)
 
   // dev-only handle for stepping the game without waiting on real time
-  if (import.meta.env.DEV) Object.assign(window, { dd: { U, hold: false, game, step, pipe, load, renderer, cam, scene, water, hud, THREE, get scale() { return scale }, get ms() { return ms }, draw: () => pipe.render(scene, overlay, cam) } })
+  if (import.meta.env.DEV) Object.assign(window, { dd: { U, hold: false, game, step, pipe, load, renderer, cam, scene, water, hud, THREE, res, resize, get scale() { return res.scale }, get ms() { return res.ms }, draw } })
 }
 boot()

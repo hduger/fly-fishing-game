@@ -3,6 +3,7 @@ import { BEATS, type Beat } from '../world/beats'
 import { DRY, FLIES, NYMPHS, isNymph, type FlyId, type FlySpec } from '../game/flies'
 import { SPECIES, type SpeciesId } from '../fish/species'
 import { clamp } from '../world/noise'
+import { BEASTS, KEYS, type Attack } from '../game/attack'
 
 export interface Catch { species: SpeciesId; inches: number; lb: number; beat: string; fly: FlyId; at: number }
 
@@ -58,6 +59,8 @@ export class Hud {
   private toast = el('p', 'toast')
   private card = el('section', 'card')
   private journal = el('section', 'journal')
+  private hurtBox = el('div', 'hurt', '<i></i><i></i><i></i>')
+  private danger = el('section', 'danger')
   private flyBtns = new Map<FlyId, HTMLButtonElement>()
   private place = el('div', 'place')
   private hatch = el('p', 'hatch')
@@ -71,11 +74,12 @@ export class Hud {
   private soundBtn!: HTMLButtonElement
   on = {
     start: (_: string) => {}, fly: (_: FlyId) => {}, read: () => {}, sound: () => {}, menu: () => {}, release: () => {},
-    mendDown: (_: 1 | -1) => {}, mendUp: () => {}, feed: (_: number) => {}, rig: (_: boolean) => {}, depth: (_: number) => {}, reel: () => {}, walk: (_x: number, _y: number) => {}, preview: (_: string) => {},
+    mendDown: (_: 1 | -1) => {}, mendUp: () => {}, feed: (_: number) => {}, rig: (_: boolean) => {}, depth: (_: number) => {}, reel: () => {}, walk: (_x: number, _y: number) => {}, preview: (_: string) => {}, react: (_: string) => {}, revive: () => {},
   }
 
   constructor() {
-    this.root.append(this.menu, this.play, this.card, this.journal)
+    this.root.append(this.hurtBox, this.menu, this.play, this.danger, this.card, this.journal)
+    this.buildDanger()
     this.coach.setAttribute('role', 'status')
     this.buildMenu(); this.buildPlay()
     this.card.hidden = this.journal.hidden = this.play.hidden = true
@@ -88,7 +92,7 @@ export class Hud {
       <p class="lede">Read the current. Wait for the loop. Mend before the fly drags.</p>
       <div class="beats" role="radiogroup" aria-label="Choose your water"></div>
       <button class="go">Wade in</button>
-      <dl class="keys">${TOUCH ? `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt>Hold Mend up or down</dt><dd>flip line against the drag</dd></div><div><dt>Reel in</dt><dd>then wade closer</dd></div><div><dt>Nymphs</dt><dd>fish under the surface</dd></div>` : `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>mend up, down</dd></div><div><dt><kbd>W</kbd> <kbd>S</kbd></dt><dd>feed line, strip line</dd></div><div><dt><kbd>R</kbd></dt><dd>reel in, then wade</dd></div><div><dt><kbd>T</kbd></dt><dd>dry fly or nymph</dd></div><div><dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>nymph shallower, deeper</dd></div><div><dt><kbd>V</kbd></dt><dd>read the water</dd></div>`}</dl></div>`
+      <dl class="keys">${TOUCH ? `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt>Hold Mend up or down</dt><dd>flip line against the drag</dd></div><div><dt>Reel in</dt><dd>then wade closer</dd></div><div><dt>Nymphs</dt><dd>fish under the surface</dd></div><div class="warn"><dt>If something attacks</dt><dd>tap the letter you see, fast</dd></div>` : `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>mend up, down</dd></div><div><dt><kbd>W</kbd> <kbd>S</kbd></dt><dd>feed line, strip line</dd></div><div><dt><kbd>R</kbd></dt><dd>reel in, then wade</dd></div><div><dt><kbd>T</kbd></dt><dd>dry fly or nymph</dd></div><div><dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>nymph shallower, deeper</dd></div><div><dt><kbd>V</kbd></dt><dd>read the water</dd></div><div class="warn"><dt>If something attacks</dt><dd>press the key you see, fast</dd></div>`}</dl></div>`
     const list = this.menu.querySelector('.beats')!
     for (const b of BEATS) {
       const o = el('button', 'beat', `<span class="b-name">${b.name}</span><span class="b-time">${b.time}</span><span class="b-blurb">${b.blurb}</span>`)
@@ -170,6 +174,28 @@ export class Hud {
     const b = this.card.querySelector('button')!; b.onclick = () => this.on.release()
   }
   hideCatch() { this.card.hidden = true; this.play.classList.remove('quiet') }
+
+  // ---------- attacks ----------
+  private buildDanger() {
+    this.danger.setAttribute('role', 'alert'); this.danger.hidden = true
+    this.danger.innerHTML = '<p>Press</p><div class="key"><b></b></div><p>to shoot</p><div class="picks"></div>'
+    for (const k of KEYS) { const b = el('button', '', k); b.onpointerdown = (e) => { e.preventDefault(); this.on.react(k) }; this.danger.querySelector('.picks')!.append(b) }
+  }
+  /** The key to press, and how much of your time is left. Null hides it. */
+  prompt(a: Attack | null) {
+    const on = !!a && a.phase === 'react'
+    if (this.danger.hidden === on) { this.danger.hidden = !on; if (a && on) { this.danger.querySelector('b')!.textContent = a.key; this.danger.querySelector('p')!.textContent = TOUCH ? 'Tap' : 'Press' } }
+    if (a && on) { const s = this.danger.style; s.setProperty('--left', a.left.toFixed(3)); s.setProperty('--ring', a.left > 0.45 ? GOLD : RED) }
+  }
+  hurt(red: number, dark: number, white: number) { [red, dark, white].forEach((v, i) => { const s = (this.hurtBox.children[i] as HTMLElement).style, o = v < 0.01 ? '0' : v.toFixed(2); if (s.opacity !== o) s.opacity = o }) }
+  quiet(v: boolean) { this.play.classList.toggle('quiet', v); if (v) this.toast.classList.remove('on') }
+  get reading() { return !this.journal.hidden }
+  showMauled(a: Attack) {
+    const why = a.result === 'wrong' ? `Wrong key, and the shot went wide. It was ${a.key}.` : `Too slow. The key was ${a.key}, and you had 1.5 seconds.`
+    this.card.innerHTML = `<h2>The ${BEASTS[a.kind].name} got you</h2><p class="on why">${why}<br>Every trout in your journal is safe.</p><button class="go">Get back up</button>`
+    this.card.hidden = false
+    this.card.querySelector('button')!.onclick = () => this.on.revive()
+  }
 
   catches: Catch[] = []
   toggleJournal(v = this.journal.hidden) {

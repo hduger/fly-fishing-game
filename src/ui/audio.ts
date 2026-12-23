@@ -63,6 +63,37 @@ export class Sound {
   snap() { this.burst('highpass', 1800, 900, 0.8, 0.5, 0.09, 0.001); this.tone(240, 70, 0.14, 0.2, 'triangle') }
   land() { [392, 523, 659].forEach((f, i) => this.tone(f, f, 0.055, 0.7, 'triangle', i * 0.11)) }
 
+  // ---------- things that want to eat you ----------
+  /** A throat: a buzzing source chopped rough, pushed through two formants, with breath over the top. */
+  private voice(f: number[], dur: number, g: number, rough: number, formants: [number, number], breath: number) {
+    if (!this.c || this.muted) return
+    const c = this.c, t = c.currentTime, out = c.createGain(), chop = c.createGain(), lfo = c.createOscillator(), depth = c.createGain()
+    out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(g, t + 0.07); out.gain.setValueAtTime(g, t + dur * 0.55); out.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    chop.gain.value = 0.6; depth.gain.value = 0.4; lfo.type = 'sawtooth'; lfo.frequency.setValueAtTime(rough, t); lfo.frequency.linearRampToValueAtTime(rough * 0.7, t + dur)
+    lfo.connect(depth).connect(chop.gain); lfo.start(t); lfo.stop(t + dur + 0.05)
+    const drive = c.createWaveShaper(), curve = new Float32Array(257)
+    for (let i = 0; i < 257; i++) curve[i] = Math.tanh((i / 128 - 1) * 3.2)
+    drive.curve = curve
+    for (const [mul, vol] of [[1, 0.6], [1.013, 0.5], [0.5, 0.5]]) {
+      const o = c.createOscillator(), a = c.createGain(); o.type = 'sawtooth'; a.gain.value = vol
+      f.forEach((v, i) => { const at = t + (dur * i) / (f.length - 1); if (i) o.frequency.linearRampToValueAtTime(v * mul, at); else o.frequency.setValueAtTime(v * mul, at) })
+      o.connect(a).connect(drive); o.start(t); o.stop(t + dur + 0.05)
+    }
+    const s = c.createBufferSource(), sg = c.createGain(); s.buffer = this.noise; sg.gain.value = breath; s.connect(sg).connect(drive); s.start(t, Math.random() * 2, dur + 0.05)
+    formants.forEach((q, i) => { const b = c.createBiquadFilter(), a = c.createGain(); b.type = 'bandpass'; b.frequency.value = q; b.Q.value = 1.3; a.gain.value = i ? 0.6 : 1; drive.connect(b).connect(a).connect(chop) })
+    chop.connect(out).connect(this.out)
+  }
+  /** Brush moving behind you. */
+  rustle() { for (let i = 0; i < 4; i++) setTimeout(() => this.burst('bandpass', 3400, 1900, 0.8, 0.07 + i * 0.03, 0.16, 0.03), i * 150 + Math.random() * 60); setTimeout(() => this.burst('highpass', 2600, 1500, 1, 0.24, 0.05, 0.001), 430) }
+  growl(k: 'bear' | 'lion') { if (k === 'bear') this.voice([62, 70, 55], 0.75, 0.3, 24, [240, 620], 0.35); else this.voice([88, 105, 82], 0.75, 0.24, 31, [420, 1100], 0.5) }
+  roar(k: 'bear' | 'lion') { if (k === 'bear') this.voice([95, 142, 128, 74], 1.15, 0.62, 33, [430, 1050], 0.7); else this.voice([310, 620, 540, 250], 0.95, 0.42, 46, [1150, 2700], 1.1) }
+  thud() { this.tone(125, 38, 0.6, 0.28); this.burst('lowpass', 700, 120, 0.7, 0.55, 0.25, 0.004) }
+  heart() { this.tone(68, 42, 0.42, 0.13); this.tone(60, 38, 0.3, 0.14, 'sine', 0.15) }
+  gunshot() {
+    this.burst('highpass', 1600, 500, 0.5, 0.95, 0.09, 0.001); this.burst('lowpass', 3200, 160, 0.6, 1, 0.5, 0.002); this.tone(170, 34, 0.75, 0.3)
+    for (const [ms, g] of [[260, 0.2], [520, 0.12], [900, 0.06]]) setTimeout(() => this.burst('lowpass', 1100, 180, 0.6, g, 0.7, 0.05), ms) // off the valley walls
+  }
+
   private bird() {
     const go = () => {
       if (this.c && !document.hidden) {

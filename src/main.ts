@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 import './style.css'
 import { Game } from './game/game'
-import { FLIES } from './game/flies'
 import { Particles } from './game/tackle'
 import { bakeTextures } from './render/bake'
 import { U } from './render/env'
@@ -101,7 +100,10 @@ function boot() {
     else if (k === 'j') hud.toggleJournal()
     else if (k === 'm') hud.on.sound()
     else if (k === 'escape') hud.on.menu()
-    else if (/^[1-4]$/.test(k)) game.setFly(FLIES[+k - 1].id)
+    else if (k === 't') game.swapRig()
+    else if (k === 'q') game.setDepth(-1)
+    else if (k === 'e') game.setDepth(1)
+    else if (/^[1-4]$/.test(k)) game.pick(+k - 1)
   })
   addEventListener('keyup', (e) => {
     const k = e.key.toLowerCase()
@@ -113,7 +115,7 @@ function boot() {
   hud.on = {
     start: (id) => { snd.start(); loadSoon(id, () => { hud.showMenu(false); game.begin() }) },
     preview: (id) => loadSoon(id),
-    fly: (id) => game.setFly(id),
+    fly: (id) => game.setFly(id), rig: (n) => game.swapRig(n), depth: (d) => game.setDepth(d),
     read: () => { game.read = !game.read; hud.setRead(game.read) },
     sound: () => hud.setSound(snd.toggle()),
     menu: () => { game.toMenu(); hud.showMenu(true) },

@@ -171,11 +171,56 @@ export class LineRibbon {
   }
 }
 
+/** Strike indicator: a two-tone cork ball you can follow at a distance. */
+export function buildIndicator() {
+  const g = new THREE.Group(), r = 0.052
+  const m = (color: number) => patch(new THREE.MeshStandardMaterial({ color, roughness: 0.45 }), { key: 'metal' })
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(r, 18, 10, 0, 6.2832, 0, Math.PI / 2), m(0xff4a14)), new THREE.Mesh(new THREE.SphereGeometry(r, 18, 10, 0, 6.2832, Math.PI / 2, Math.PI / 2), m(0xf5efe0)))
+  const peg = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.135, 6), m(0x2a2a2a)); g.add(peg)
+  g.traverse((o) => { o.castShadow = true })
+  return g
+}
+
+/** Fine line from the indicator down to the nymph. */
+export class Tippet {
+  private a = new Float32Array(9 * 3)
+  readonly line: THREE.Line
+  constructor() {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(this.a, 3).setUsage(THREE.DynamicDrawUsage))
+    this.line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xaeb8a6, transparent: true, opacity: 0.6 }))
+    this.line.frustumCulled = false
+  }
+  set(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }, len: number) {
+    const d = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z), sag = Math.min(0.3, Math.sqrt(Math.max(0, len * len - d * d)) * 0.3)
+    for (let i = 0; i < 9; i++) { const t = i / 8; this.a.set([lerp(a.x, b.x, t), lerp(a.y, b.y, t), lerp(a.z, b.z, t) + sag * 4 * t * (1 - t)], i * 3) }
+    this.line.geometry.attributes.position.needsUpdate = true
+  }
+}
+
+/** Bead head, tapered body, a wing case and a few legs. */
+function buildNymph(f: FlySpec, m: (color: number, o?: object) => THREE.Material, k: number) {
+  const g = new THREE.Group()
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y = 0, z = 0) => { const q = new THREE.Mesh(geo, mat); q.position.set(x, y, z); g.add(q); return q }
+  const grub = f.id === 'larva', body = m(f.body), dark = m(f.wing), legs = m(f.hackle)
+  add(new THREE.SphereGeometry(k * 0.23, 12, 9), m(0xd9a441, { metalness: 0.9, roughness: 0.25 }), k * 0.62)
+  for (let i = 0; i < 7; i++) { // segments taper toward the tail, except on a caddis grub
+    const t = i / 6, r = k * (grub ? 0.19 - 0.03 * t : 0.22 - 0.13 * t)
+    add(new THREE.SphereGeometry(r, 9, 7), body, k * (0.4 - t * 1.15), grub ? -k * 0.22 * t * t : 0)
+  }
+  if (!grub) add(new THREE.SphereGeometry(k * 0.2, 9, 7), dark, k * 0.28, k * 0.1).scale.set(1.3, 0.7, 1)
+  for (let i = 0; i < 6; i++) { const s = i % 2 ? 1 : -1; add(new THREE.CylinderGeometry(k * 0.018, k * 0.01, k * 0.6, 4), legs, k * (0.4 - (i >> 1) * 0.16), -k * 0.12, s * k * 0.26).rotation.set(s * 1.1, 0, 0.5) }
+  if (!grub) for (const s of [-1, 1]) add(new THREE.CylinderGeometry(k * 0.016, k * 0.01, k * 0.7, 4), legs, -k * 1.05, 0, s * k * 0.12).rotation.set(s * 0.3, 0, 1.5)
+  const hook = add(new THREE.TorusGeometry(k * 0.3, k * 0.035, 5, 14, 3.4), m(0x222222, { metalness: 0.8, roughness: 0.3 }), -k * 0.6, -k * 0.28); hook.rotation.z = 1.2
+  g.traverse((o) => { o.castShadow = true })
+  return g
+}
+
 /** A tied fly. Drawn larger than life so you can follow it on the water. */
 export function buildFly(f: FlySpec) {
   const g = new THREE.Group()
   const m = (color: number, o = {}) => patch(new THREE.MeshStandardMaterial({ color, roughness: 0.8, side: THREE.DoubleSide, ...o }), { key: 'metal' })
   const k = 0.03 * f.scale
+  if (f.sink !== undefined) return buildNymph(f, m, k * 1.2)
   const hook = new THREE.Mesh(new THREE.TorusGeometry(k * 0.36, k * 0.035, 5, 14, 3.6), m(0x222222, { metalness: 0.8, roughness: 0.3 }))
   hook.position.set(-k * 0.5, -k * 0.34, 0); hook.rotation.z = 1.2
   const bg = new THREE.CapsuleGeometry(k * 0.16, k * 1.05, 4, 10); bg.rotateZ(Math.PI / 2)

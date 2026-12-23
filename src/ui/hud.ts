@@ -1,6 +1,6 @@
 import type { Grade } from '../game/line'
 import { BEATS, type Beat } from '../world/beats'
-import { FLIES, type FlyId, type FlySpec } from '../game/flies'
+import { DRY, FLIES, NYMPHS, isNymph, type FlyId, type FlySpec } from '../game/flies'
 import { SPECIES, type SpeciesId } from '../fish/species'
 import { clamp } from '../world/noise'
 
@@ -10,7 +10,7 @@ export type Ring =
   | { kind: 'none' }
   | { kind: 'cast'; x: number; perfect: number; good: number; back: boolean; out: number; need: number }
   | { kind: 'mend'; power: number; ideal: number; dir: 1 | -1 }
-  | { kind: 'drift'; slack: number; drag: boolean; free: number }
+  | { kind: 'drift'; slack: number; drag: boolean; free: number; nymph?: { frac: number; depth: number; snag: boolean; tick: boolean } }
   | { kind: 'take' }
   | { kind: 'wade'; noise: number; depth: string; strain: number }
   | { kind: 'fight'; tension: number; danger: number; stamina: number; jump: boolean }
@@ -20,6 +20,14 @@ const hex = (n: number) => '#' + n.toString(16).padStart(6, '0')
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e }
 
 function flyIcon(f: FlySpec) {
+  if (f.sink !== undefined) {
+    const grub = f.id === 'larva', w = f.id === 'stonefly' ? 9 : 7
+    let s = ''
+    for (let i = 0; i < 7; i++) s += `<circle cx="${29 - i * 2.9}" cy="${15 + (grub ? i * i * 0.13 : 0)}" r="${(w / 2) * (grub ? 1 - i * 0.03 : 1 - i * 0.09)}"/>`
+    return `<svg viewBox="0 0 44 32" aria-hidden="true"><path d="M12 18 q-3 9 5 9 q5 0 4-5" fill="none" stroke="#c9c5ba" stroke-width="1.6" stroke-linecap="round"/>
+      <g stroke="${hex(f.hackle)}" stroke-width="1.3" stroke-linecap="round"><path d="M29 17 l-3 7 M25 17 l-3 7 M21 17 l-3 6"/>${grub ? '' : '<path d="M12 15 L3 12 M12 15 L3 18"/>'}</g>
+      <g fill="${hex(f.body)}">${s}</g>${grub ? '' : `<path d="M31 12 q-5-3-9 1 l9 2z" fill="${hex(f.wing)}"/>`}<circle cx="34" cy="15" r="4" fill="#d9a441"/></svg>`
+  }
   const up = f.id === 'adams' || f.id === 'olive'
   let h = ''
   for (let i = -5; i <= 5; i++) h += up ? `<path d="M29 15 L${29 + i * 2.5} ${13 + Math.abs(i) * 0.4}"/>` : `<path d="M30 16 L${30 + i * 0.7} ${i % 2 ? 6 : 26}"/>`
@@ -37,6 +45,7 @@ const forTouch = (t: string) => t
   .replace('Hold A to', 'Hold Mend up to').replace('Hold D to', 'Hold Mend down to')
   .replace('Hold W to feed line, hold the mouse to cast again, or press R to reel in and wade', 'Hold Feed for more line, press the water to cast again, or reel in and wade')
   .replace('wade closer with W A S D', 'wade closer with the buttons')
+  .replace('press Q to fish shallower', 'fish shallower with the minus button').replace('Press E to fish deeper', 'Tap plus to fish deeper').replace('Click to pop', 'Tap to pop')
   .replace('Hold the mouse', 'Press and hold').replace('Click now', 'Tap now')
 
 export class Hud {
@@ -52,6 +61,9 @@ export class Hud {
   private flyBtns = new Map<FlyId, HTMLButtonElement>()
   private place = el('div', 'place')
   private hatch = el('p', 'hatch')
+  private rigBtns: HTMLButtonElement[] = []
+  private depth = el('output')
+  private beat = BEATS[0]
   private grade: { t: number; g: string; col: string } | null = null
   private toastT = 0
   private picked = BEATS[0].id
@@ -59,7 +71,7 @@ export class Hud {
   private soundBtn!: HTMLButtonElement
   on = {
     start: (_: string) => {}, fly: (_: FlyId) => {}, read: () => {}, sound: () => {}, menu: () => {}, release: () => {},
-    mendDown: (_: 1 | -1) => {}, mendUp: () => {}, feed: (_: number) => {}, reel: () => {}, walk: (_x: number, _y: number) => {}, preview: (_: string) => {},
+    mendDown: (_: 1 | -1) => {}, mendUp: () => {}, feed: (_: number) => {}, rig: (_: boolean) => {}, depth: (_: number) => {}, reel: () => {}, walk: (_x: number, _y: number) => {}, preview: (_: string) => {},
   }
 
   constructor() {
@@ -76,7 +88,7 @@ export class Hud {
       <p class="lede">Read the current. Wait for the loop. Mend before the fly drags.</p>
       <div class="beats" role="radiogroup" aria-label="Choose your water"></div>
       <button class="go">Wade in</button>
-      <dl class="keys">${TOUCH ? `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt>Hold Mend up or down</dt><dd>flip line against the drag</dd></div><div><dt>Reel in</dt><dd>then wade closer</dd></div>` : `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>mend upstream, downstream</dd></div><div><dt><kbd>W</kbd> <kbd>S</kbd></dt><dd>feed line, strip line</dd></div><div><dt><kbd>R</kbd></dt><dd>reel in, then wade with <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dd></div><div><dt><kbd>V</kbd></dt><dd>read the water</dd></div>`}</dl></div>`
+      <dl class="keys">${TOUCH ? `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt>Hold Mend up or down</dt><dd>flip line against the drag</dd></div><div><dt>Reel in</dt><dd>then wade closer</dd></div><div><dt>Nymphs</dt><dd>fish under the surface</dd></div>` : `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>mend up, down</dd></div><div><dt><kbd>W</kbd> <kbd>S</kbd></dt><dd>feed line, strip line</dd></div><div><dt><kbd>R</kbd></dt><dd>reel in, then wade</dd></div><div><dt><kbd>T</kbd></dt><dd>dry fly or nymph</dd></div><div><dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>nymph shallower, deeper</dd></div><div><dt><kbd>V</kbd></dt><dd>read the water</dd></div>`}</dl></div>`
     const list = this.menu.querySelector('.beats')!
     for (const b of BEATS) {
       const o = el('button', 'beat', `<span class="b-name">${b.name}</span><span class="b-time">${b.time}</span><span class="b-blurb">${b.blurb}</span>`)
@@ -97,13 +109,21 @@ export class Hud {
     this.soundBtn = b('Sound', 'M', () => this.on.sound())
     b('Change water', 'Esc', () => this.on.menu())
     const box = el('div', 'flybox'), row = el('div', 'flies')
-    FLIES.forEach((f, i) => {
+    const rig = el('div', 'rig'), kinds = el('div', 'kinds'), deep = el('div', 'deep')
+    kinds.setAttribute('role', 'group'); kinds.setAttribute('aria-label', 'Fly box')
+    for (const [t, v] of [['Dry flies', false], ['Nymphs', true]] as const) { const x = el('button', '', t); x.onclick = () => { this.on.rig(v); x.blur() }; kinds.append(x); this.rigBtns.push(x) }
+    kinds.append(el('kbd', '', 'T'))
+    const less = el('button', '', '<kbd>Q</kbd>&minus;'), more = el('button', '', '+<kbd>E</kbd>')
+    less.setAttribute('aria-label', 'Fish shallower'); more.setAttribute('aria-label', 'Fish deeper')
+    less.onclick = () => { this.on.depth(-1); less.blur() }; more.onclick = () => { this.on.depth(1); more.blur() }
+    deep.append(less, this.depth, more); rig.append(kinds, deep)
+    for (const box of [DRY, NYMPHS]) box.forEach((f, i) => {
       const x = el('button', 'fly', `${flyIcon(f)}<span>${f.name}</span><kbd>${i + 1}</kbd>`)
       x.title = `${f.name} ${f.size}. ${f.note}.`
       x.onclick = () => { this.on.fly(f.id); x.blur() }
       this.flyBtns.set(f.id, x); row.append(x)
     })
-    box.append(this.hatch, row)
+    box.append(rig, this.hatch, row)
     const touch = el('div', 'touch line'), legs = el('div', 'touch wade')
     for (const [t, x, y] of [['Upstream', -1, 0], ['Wade out', 0, 1], ['Back', 0, -1], ['Downstream', 1, 0]] as const) {
       const b = el('button', '', t)
@@ -121,8 +141,16 @@ export class Hud {
   }
 
   showMenu(v: boolean) { this.menu.hidden = !v; this.play.hidden = v; if (v) this.journal.hidden = true }
-  setBeat(b: Beat) { this.pick(b.id); this.place.innerHTML = `<b>${b.name}</b> <span>${b.time}</span>`; this.hatch.textContent = b.hatchNote }
-  setFly(id: FlyId) { this.flyBtns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === id))) }
+  setBeat(b: Beat) { this.pick(b.id); this.place.innerHTML = `<b>${b.name}</b> <span>${b.time}</span>`; this.beat = b; this.note() }
+  private note() { this.hatch.textContent = this.play.dataset.rig === 'nymph' ? this.beat.nymphNote : this.beat.hatchNote }
+  setFly(id: FlyId) {
+    const nymph = isNymph(id)
+    this.flyBtns.forEach((b, k) => { b.setAttribute('aria-pressed', String(k === id)); b.hidden = isNymph(k) !== nymph })
+    this.play.dataset.rig = nymph ? 'nymph' : 'dry'
+    this.rigBtns.forEach((b, i) => b.setAttribute('aria-pressed', String(!!i === nymph)))
+    this.note()
+  }
+  setDepth(m: number) { this.depth.textContent = `${m.toFixed(1)} m deep` }
   setMode(m: 'wade' | 'line' | '') { if (this.play.dataset.mode !== m) this.play.dataset.mode = m }
   setRead(v: boolean) { this.readBtn.setAttribute('aria-pressed', String(v)) }
   setSound(muted: boolean) { this.soundBtn.setAttribute('aria-pressed', String(!muted)) }
@@ -206,7 +234,15 @@ export class Hud {
       const s = clamp(r.slack / 1.8)
       arc(0, TAU, 'rgba(246,239,220,.2)', 2.5)
       if (s > 0.01) arc(A0, A0 + s * TAU, r.drag ? RED : s < 0.2 ? GOLD : CREAM, 3.5)
-      label(r.drag ? 'Dragging' : r.free > 0.8 ? `${r.free.toFixed(1)} s clean` : '', R + 23, r.drag ? RED : CREAM)
+      const q = r.nymph
+      if (q) { // the water column: surface at the top, bed at the bottom, trout in the lower half
+        const h = 50, cx = x + R + 17, top = y - h / 2
+        const bar = (a: number, b: number, col: string, w: number) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(cx, top + a * h); c.lineTo(cx, top + b * h); c.stroke() }
+        bar(0, 1, 'rgba(246,239,220,.3)', 3); bar(0.5, 0.96, TEAL, 6)
+        c.strokeStyle = q.tick || q.snag ? GOLD : CREAM; c.lineWidth = 3; c.beginPath(); c.moveTo(cx - 8, top + h + 4); c.lineTo(cx + 8, top + h + 4); c.stroke()
+        c.fillStyle = q.snag ? RED : '#fff'; c.beginPath(); c.arc(cx, top + q.frac * h, 5.5, 0, TAU); c.fill()
+      }
+      label(q?.snag ? 'Snagged' : r.drag ? 'Dragging' : q ? `${q.depth.toFixed(1)} m down` : r.free > 0.8 ? `${r.free.toFixed(1)} s clean` : '', R + 23, r.drag || q?.snag ? RED : CREAM)
     } else if (r.kind === 'wade') {
       // outer arc: the noise you make. Inner arc: how hard the current leans on you.
       const a = Math.PI * 0.75, w = Math.PI * 1.5

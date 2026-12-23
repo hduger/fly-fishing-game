@@ -41,6 +41,12 @@ h1 { font-size: clamp(3.4rem, 8.5vw, 6.4rem); font-weight: 800; line-height: 0.8
 .keys { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.7rem 1.4rem; margin-top: 1.9rem; font-size: 0.98rem; }
 .keys dt { font-weight: 700; }
 .keys dd { opacity: 0.85; }
+@media (pointer: fine) and (min-width: 40rem) { /* key on the left, what it does on the right */
+  .keys { gap: 0.5rem 1.2rem; margin-top: 1.4rem; }
+  .keys div { display: grid; grid-template-columns: 3.7rem 1fr; align-items: baseline; }
+  .keys div:first-child { grid-column: 1 / -1; grid-template-columns: auto 1fr; gap: 0.7rem; }
+}
+@media (max-height: 50rem) { .menu-in { padding-block: 1.4rem; } .lede { margin: 0.9rem 0 1.2rem; } .beat { padding-block: 0.6rem; } h1 { font-size: clamp(3.4rem, 7vw, 5.2rem); } }
 
 .play { position: absolute; inset: 0; transition: opacity 0.4s; text-shadow: 0 1px 6px rgba(8, 16, 14, 0.65); }
 .play.quiet { opacity: 0; }
@@ -54,6 +60,15 @@ h1 { font-size: clamp(3.4rem, 8.5vw, 6.4rem); font-weight: 800; line-height: 0.8
 .tools [aria-pressed='true'] kbd { border-color: rgba(35, 26, 6, 0.4); }
 .flybox { position: absolute; left: 1.1rem; bottom: 1.1rem; max-width: calc(100vw - 2.2rem); }
 .hatch { font-size: 1rem; margin: 0 0 0.5rem 0.3rem; }
+.rig { display: flex; gap: 0.35rem; margin-bottom: 0.5rem; }
+.kinds, .deep { display: flex; align-items: center; border-radius: 6px; background: var(--scrim); font-size: 0.95rem; font-weight: 600; text-shadow: none; }
+.kinds button, .deep button { padding: 0.4rem 0.7rem; border-radius: 6px; font-weight: 600; }
+.kinds button:hover, .deep button:hover { background: var(--pine-2); }
+.kinds button[aria-pressed='true'] { background: var(--cream); color: var(--pine); }
+.kinds > kbd { margin: 0 0.5rem 0 0.3rem; }
+.deep output { min-width: 5.4rem; text-align: center; font-variant-numeric: tabular-nums; }
+.deep button:first-child kbd { margin-right: 0.4rem; } .deep button:last-child kbd { margin-left: 0.4rem; }
+.play:not([data-rig='nymph']) .deep { display: none; }
 .flies { display: flex; gap: 0.35rem; }
 .fly { position: relative; width: 6.3rem; padding: 0.45rem 0.4rem 0.5rem; border-radius: 6px; background: var(--scrim); font-size: 0.84rem; font-weight: 600; line-height: 1.15; text-shadow: none; display: grid; justify-items: center; align-content: start; gap: 0.2rem; }
 .fly svg { width: 44px; height: 32px; }
@@ -72,6 +87,7 @@ h1 { font-size: clamp(3.4rem, 8.5vw, 6.4rem); font-weight: 800; line-height: 0.8
   .touch { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; position: absolute; right: 0.9rem; bottom: 1.1rem; }
   .touch button { padding: 0.9rem 0.8rem; border-radius: 6px; background: var(--scrim); font-weight: 700; touch-action: none; }
   kbd { display: none; }
+  .kinds button { padding: 0.6rem 0.7rem; } .deep button { padding: 0.6rem 1rem; } .deep output { min-width: 4.9rem; }
 }
 @media (max-width: 60rem) {
   .fly { width: 3.6rem; } .fly span { display: none; }
@@ -81,11 +97,12 @@ h1 { font-size: clamp(3.4rem, 8.5vw, 6.4rem); font-weight: 800; line-height: 0.8
 
 @media (max-width: 60rem) { .menu { background: linear-gradient(90deg, rgba(14, 26, 22, 0.9), rgba(14, 26, 22, 0.72)); } }
 @media (max-width: 40rem) {
-  .touch { left: 1.1rem; right: 1.1rem; bottom: 8.4rem; grid-template-columns: repeat(6, 1fr); }
+  .touch { left: 1.1rem; right: 1.1rem; bottom: 11.2rem; grid-template-columns: repeat(6, 1fr); }
   .touch.line button { grid-column: span 2; }
   .touch.wade { grid-template-columns: repeat(4, auto); }
   .touch button { padding: 0.85rem 0.3rem; font-size: 0.95rem; }
   .coach { top: 8.8rem; bottom: auto; font-size: 1.02rem; }
+  .toast { top: 14.8rem; }
 }
 @media (max-height: 30rem) {
   .hatch { max-width: 14rem; }

@@ -4,7 +4,10 @@ import type { FlyId } from '../game/flies'
 /** A lane of current: n is metres from the river centreline (positive = your bank). */
 export interface Lane { n: number; w: number; speed: number }
 export interface RockSpec { x: number; n: number; r: number; h?: number }
-export interface LieSpec { x: number; n: number; species: SpeciesId; inches: [number, number] }
+export interface LieSpec { x: number; n: number; species: SpeciesId; inches: [number, number]
+  /** Holds near the bottom and never rises, so only a nymph will reach it. */
+  low?: boolean
+}
 
 export interface Beat {
   id: string
@@ -21,6 +24,9 @@ export interface Beat {
   lies: LieSpec[]
   hatch: FlyId
   hatchNote: string
+  /** What they are eating under the surface. */
+  nymph: FlyId
+  nymphNote: string
   light: {
     sunAz: number // degrees: 0 = straight across the river, negative = upstream (left)
     sunEl: number
@@ -46,8 +52,10 @@ export const BEATS: Beat[] = [
       { x: -4.6, n: -2.4, species: 'rainbow', inches: [12, 18] }, { x: -1.2, n: -4.5, species: 'brown', inches: [13, 20] },
       { x: 1.8, n: -3.2, species: 'rainbow', inches: [11, 16] }, { x: -8.6, n: -4.8, species: 'brown', inches: [16, 24] },
       { x: -6.4, n: 0.2, species: 'rainbow', inches: [10, 14] }, { x: 4.6, n: -5.7, species: 'cutthroat', inches: [12, 17] },
+      { x: -2.2, n: -1.1, species: 'rainbow', inches: [16, 21], low: true }, { x: 3.4, n: -1.4, species: 'brown', inches: [17, 24], low: true },
     ],
     hatch: 'olive', hatchNote: 'Blue-winged olives are coming off in the cool air.',
+    nymph: 'pheasant', nymphNote: 'Slim brown mayfly nymphs are drifting along the bottom.',
     light: {
       sunAz: 62, sunEl: 27, sun: 0xffe3bd, sunI: 3.5, sky: 0xa9c4dd, ground: 0x5d5a40, ambI: 1.25,
       zenith: 0x3f74ad, horizon: 0xd9e2e2, fog: 0xb3c6d2, fogSun: 0xffe2b8, fogD: 0.0011,
@@ -66,8 +74,10 @@ export const BEATS: Beat[] = [
       { x: -6.2, n: -4.4, species: 'rainbow', inches: [13, 19] }, { x: -8.8, n: 1.1, species: 'brook', inches: [8, 12] },
       { x: 5.4, n: 0.6, species: 'cutthroat', inches: [11, 16] }, { x: -5.4, n: -6.6, species: 'brown', inches: [15, 22] },
       { x: -0.4, n: -6.4, species: 'brook', inches: [9, 14] },
+      { x: -3.2, n: -2.5, species: 'rainbow', inches: [15, 20], low: true }, { x: -6.7, n: -2.2, species: 'brown', inches: [17, 23], low: true },
     ],
     hatch: 'hopper', hatchNote: 'Wind is knocking grasshoppers off the bank.',
+    nymph: 'stonefly', nymphNote: 'Big golden stoneflies are crawling between the boulders.',
     light: {
       sunAz: 128, sunEl: 52, sun: 0xfff3df, sunI: 4.1, sky: 0xb4d2f0, ground: 0x66684a, ambI: 1.35,
       zenith: 0x1f5da8, horizon: 0xbcd7e8, fog: 0xa7c4da, fogSun: 0xe8eef0, fogD: 0.0008,
@@ -85,8 +95,10 @@ export const BEATS: Beat[] = [
       { x: -5.8, n: -5.2, species: 'brown', inches: [17, 26] }, { x: -1.6, n: -4.4, species: 'cutthroat', inches: [13, 19] },
       { x: 2, n: -5.4, species: 'cutthroat', inches: [12, 17] }, { x: -8.4, n: -3.4, species: 'rainbow', inches: [15, 21] },
       { x: -3.4, n: -0.8, species: 'cutthroat', inches: [11, 15] },
+      { x: -5.6, n: -2.8, species: 'brown', inches: [20, 27], low: true }, { x: 0.3, n: -2.5, species: 'rainbow', inches: [17, 22], low: true },
     ],
     hatch: 'caddis', hatchNote: 'Caddis are skittering as the light drops.',
+    nymph: 'larva', nymphNote: 'Green caddis larvae are washing off the stones.',
     light: {
       sunAz: -46, sunEl: 11, sun: 0xffb46a, sunI: 3.7, sky: 0x9aa6cf, ground: 0x6b5140, ambI: 1.15,
       zenith: 0x36508c, horizon: 0xf4bd84, fog: 0xa99cae, fogSun: 0xffb673, fogD: 0.0013,

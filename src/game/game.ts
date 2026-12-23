@@ -6,10 +6,11 @@ import type { Catch, Hud, Ring } from '../ui/hud'
 import { clamp, damp, lerp, smooth } from '../world/noise'
 import { zc, type Flow } from '../world/river'
 import { EYE_H, type World } from '../world/scene'
-import { FLIES, type FlyId } from './flies'
+import { DRY, FLIES, NYMPHS, flySpec, isNymph, type FlyId } from './flies'
+import { NymphRig } from './nymph'
 import { MAX_PUSH, Wader, depthName, noticeRange } from './wade'
 import { FlyLine, N, gradeStroke, loopTime, type Grade } from './line'
-import { LineRibbon, type Particles, Rod, buildFly } from './tackle'
+import { LineRibbon, type Particles, Rod, Tippet, buildFly, buildIndicator } from './tackle'
 
 type Mode = 'menu' | 'ready' | 'back' | 'fwd' | 'fall' | 'drift' | 'fight' | 'landed'
 const SAVE = 'dead-drift'
@@ -30,6 +31,14 @@ export class Game {
   feed = 0
   private fly: THREE.Group
   private flyId: FlyId = 'adams'
+  private rig = new NymphRig()
+  private bobber = buildIndicator()
+  private tippet = new Tippet()
+  /** The fly you last used from each box. */
+  private last: { dry: FlyId; nymph: FlyId } = { dry: 'adams', nymph: 'hares' }
+  private dip = 0
+  private ticks = 0
+  private nymphCasts = 0
   private net = buildNet()
   private yaw = -1.34
   private pitch = -0.035
@@ -67,12 +76,13 @@ export class Game {
 
   constructor(private cam: THREE.PerspectiveCamera, private water: Water, private parts: Particles, private hud: Hud, private snd: Sound) {
     this.fly = buildFly(FLIES[0])
-    this.group.add(this.rod.group, this.ribbon.mesh, this.fly, this.net)
+    this.group.add(this.rod.group, this.ribbon.mesh, this.fly, this.bobber, this.tippet.line, this.net)
     this.net.visible = false
     try { this.catches = JSON.parse(localStorage.getItem(SAVE) ?? '[]') } catch { this.catches = [] }
     hud.catches = this.catches
-    hud.setFly(this.flyId)
+    hud.setFly(this.flyId); hud.setDepth(this.rig.tether)
   }
+  private get nymph() { return isNymph(this.flyId) }
 
   enter(world: World) {
     this.world = world
@@ -96,18 +106,28 @@ export class Game {
 
   private reset() {
     this.mode = 'ready'; this.held = false; this.charge = -1; this.free = 0; this.falses = 0
-    this.line.hang(this.rod.tip, 2.1)
+    this.line.hang(this.rod.tip, 2.1); this.rig.hang(this.line.fly); this.dip = 0
   }
   setFly(id: FlyId) {
     if (id === this.flyId || this.mode === 'fight' || this.mode === 'landed') return
     this.flyId = id
     this.group.remove(this.fly)
     this.fly.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose() } })
-    this.fly = buildFly(FLIES.find((f) => f.id === id)!)
+    this.fly = buildFly(flySpec(id))
+    this.last[isNymph(id) ? 'nymph' : 'dry'] = id
     this.group.add(this.fly)
     this.hud.setFly(id)
     this.snd.click()
-    if (this.mode !== 'menu') { this.reset(); this.hud.flash(FLIES.find((f) => f.id === id)!.note) }
+    if (this.mode !== 'menu') { this.reset(); this.hud.flash(flySpec(id).note) }
+  }
+  /** Fly 1 to 4 in the box you have open. */
+  pick(i: number) { const f = (this.nymph ? NYMPHS : DRY)[i]; if (f) this.setFly(f.id) }
+  /** Switch between dry flies and a nymph under an indicator. */
+  swapRig(to = !this.nymph) { if (to !== this.nymph) this.setFly(this.last[to ? 'nymph' : 'dry']) }
+  /** Slide the indicator: + fishes deeper. */
+  setDepth(dir: number) {
+    if (!this.nymph || this.mode === 'fight' || this.mode === 'landed') return
+    this.rig.adjust(dir); this.hud.setDepth(this.rig.tether); this.snd.click()
   }
 
   // ---------- input ----------
@@ -155,10 +175,15 @@ export class Game {
     const f = this.line.fly
     const t = this.world.trout.find((q) => q.busy)
     if (t?.state === 'take') {
-      const good = t.t > 0.14 && t.t < 1.0
+      const good = this.nymph ? t.t < 0.85 : t.t > 0.14 && t.t < 1.0
       this.startFight(t, good ? 1 : 0.6)
       this.hud.flash(good ? 'Fish on!' : 'Lightly hooked. Easy.')
       return
+    }
+    if (this.nymph && this.mode === 'drift') {
+      if (this.rig.snagged) this.hud.word('Popped it loose')
+      else if (!t && this.rig.since < 0.8) this.hud.word('Just the bottom')
+      this.rig.free()
     }
     if (t) { this.hud.flash(t.state === 'rise' ? 'Too soon. Let it turn down with the fly.' : 'You pulled it away from a looker', true); t.spook(0.5) }
     if (this.mode === 'drift') { this.water.ring(f.x, f.z, 0.34, 0.8); this.parts.splash(f.x, 0, f.z, 7, 1.1); this.snd.dimple(); this.near(f.x, f.z, 1.6, 0.35) }
@@ -173,7 +198,7 @@ export class Game {
   // ---------- casting ----------
   private need() { return clamp(Math.hypot(this.aim.x - this.world.eye.x, this.aim.z - this.world.eye.z) - 1.5, 3.5, 16.5) }
   private stroke(m: 'back' | 'fwd') {
-    this.mode = m; this.st = 0; this.T = loopTime(this.line.length); this.charge = -1; this.free = 0
+    this.mode = m; this.st = 0; this.T = loopTime(this.line.length) * (this.nymph ? 1.1 : 1); this.charge = -1; this.free = 0
     const a = this.az()
     this.kick.set(Math.sin(a), 0.1, -Math.cos(a)).multiplyScalar(m === 'back' ? 0.85 : -0.95)
     this.snd.swish(clamp(this.line.length / 15))
@@ -204,7 +229,7 @@ export class Game {
     const w = river.halfWidth(x) - 0.35, n = clamp(river.toN(x, z), -w, w)
     z = n + zc(x)
     this.line.layDown(this.rod.tip, x, z, 0.16 + 0.3 * this.form + (this.form < 0.3 ? 0.7 : 0), Math.random() * 6)
-    this.mode = 'fall'; this.landT = 0; this.free = 0; this.casts++
+    this.mode = 'fall'; this.landT = 0; this.free = 0; this.casts++; this.ticks = 0; if (this.nymph) this.nymphCasts++
   }
 
   private touchdown() {
@@ -214,6 +239,7 @@ export class Game {
     for (let i = 8; i < N - 4; i += 7) { const q = this.line.node(i); if (q.y < 0.1) this.water.ring(q.x, q.z, 0.06 + hard * 0.16, 0.35) }
     if (hard > 0.5) { this.parts.splash(f.x, 0, f.z, 9, 1.2); this.snd.splash(0.25) } else this.snd.dimple()
     if (hard > 0.35) this.near(f.x, f.z, 2.1, hard * 0.75)
+    if (this.nymph) { this.water.ring(f.x, f.z, 0.3, 0.6); this.parts.splash(f.x, 0, f.z, 5, 0.9); this.near(f.x, f.z, 1.5, 0.3) } // a bead lands with a plop
   }
 
   // ---------- fight ----------
@@ -414,7 +440,8 @@ export class Game {
       line.simulate(dt, rod.tip, river)
       if (this.mode === 'fall' && line.onWater) this.touchdown()
       if (this.mode === 'drift') this.updateDrift(dt)
-      if (mouth) { const m = mouth.mouth, j = (N - 1) * 3; line.p[j] = m.x; line.p[j + 1] = Math.min(m.y, -0.02); line.p[j + 2] = m.z }
+      if (this.nymph) this.updateNymph(dt, mouth)
+      else if (mouth) { const m = mouth.mouth, j = (N - 1) * 3; line.p[j] = m.x; line.p[j + 1] = Math.min(m.y, -0.02); line.p[j + 2] = m.z }
     } else if (this.mode === 'ready' || this.mode === 'menu' || this.mode === 'landed') {
       if (line.length > 2.2) { this.rod.crank.rotation.x += dt * 14; if ((this.fightClick += dt * 13) > 1) { this.fightClick = 0; this.snd.click() } }
       line.length = Math.max(2.1, line.length - dt * (3 + line.length))
@@ -422,21 +449,23 @@ export class Game {
     } else if (this.mode === 'fight') this.updateFight(dt)
 
     // --- trout ---
-    const f = line.fly
-    const info = { x: f.x, z: f.z, onWater: line.onWater, drag: line.drag, free: this.free, id: this.flyId, active: this.mode === 'drift' }
+    const f = this.nymph ? this.rig : line.fly
+    const info = { x: f.x, y: f.y, z: f.z, nymph: this.nymph, onWater: line.onWater, drag: line.drag, free: this.free, id: this.flyId, active: this.mode === 'drift' }
     for (const t of this.world.trout) if (t.state !== 'hooked') t.update(dt, river, info, {
       rise: (q, big) => { const m = q.mouth; this.water.ring(m.x, m.z, big ? 0.42 : 0.24, 0.6); this.water.ring(m.x, m.z, big ? 0.26 : 0.14, 0.38); if (big) { this.parts.splash(m.x, 0, m.z, 8, 1.1); this.snd.sip() } else this.snd.dimple() },
-      take: () => {},
-      refuse: (q, why) => { this.water.ring(q.pos.x, q.pos.z, 0.16, 0.5); this.hud.flash(why === 'drag' ? 'Refused: the fly was dragging' : `Refused: not eating the ${FLIES.find((x) => x.id === this.flyId)!.name}`, true) },
-      spat: () => this.hud.flash('It spat the fly. Set sooner.', true),
+      take: () => { if (this.nymph) this.snd.dimple() },
+      refuse: (q, why) => { if (!this.nymph) this.water.ring(q.pos.x, q.pos.z, 0.16, 0.5); this.hud.flash(why === 'drag' ? `Refused: the ${this.nymph ? 'nymph' : 'fly'} was dragging` : `Refused: not eating the ${flySpec(this.flyId).name}`, true) },
+      spat: () => this.hud.flash(this.nymph ? 'A trout had it. Set when the indicator dips.' : 'It spat the fly. Set sooner.', true),
     })
     if (this.mode === 'landed') this.updateLanded(dt)
 
     // --- fly on the end of the line ---
     const j = line.node(N - 2), ff = line.fly
-    this.fly.position.set(ff.x, ff.y + (this.mode === 'drift' && ff.y > 0 ? 0.004 : 0), ff.z)
+    const at = this.nymph && this.mode !== 'fight' ? this.rig : ff
+    this.fly.position.set(at.x, at.y + (this.mode === 'drift' && at.y > 0 ? 0.004 : 0), at.z)
     this.fly.rotation.y = Math.atan2(j.z - ff.z, ff.x - j.x) + Math.PI
     this.fly.visible = this.mode !== 'landed'
+    this.placeIndicator(dt)
     this.ribbon.mesh.visible = this.mode !== 'landed'
     this.ribbon.uniforms.uHot.value += ((this.mode === 'drift' && line.drag > 0.16 ? 0.75 : this.mode === 'fight' ? smooth(0.7, 1, this.fight.tension) : 0) - this.ribbon.uniforms.uHot.value) * damp(6, dt)
     this.ribbon.update(line)
@@ -446,9 +475,43 @@ export class Game {
     this.updateHud(dt)
   }
 
+  /** Everything under the indicator, and what the indicator shows of it. */
+  private updateNymph(dt: number, eater?: Trout) {
+    const { line, rig } = this, { river } = this.world, end = line.fly, j = (N - 1) * 3
+    if (eater) { const m = eater.mouth; rig.x = m.x; rig.y = m.y; rig.z = m.z }
+    else {
+      const ev = rig.update(dt, end, this.mode === 'drift' || line.onWater, river, flySpec(this.flyId).sink!)
+      if (ev === 'tick') { this.ticks++; this.dip = Math.max(this.dip, 0.35) }
+    }
+    if (eater || rig.snagged) {
+      // the nymph has stopped, so the indicator stops with it and goes under
+      const dx = end.x - rig.x, dz = end.z - rig.z, d = Math.hypot(dx, dz), max = Math.sqrt(Math.max(0.01, rig.len ** 2 - rig.y ** 2))
+      if (d > max) { line.p[j] = rig.x + (dx / d) * max; line.p[j + 2] = rig.z + (dz / d) * max }
+      const tight = eater ? smooth(0, 0.12, eater.t) : smooth(max * 0.8, max, d)
+      this.dip += (tight * (eater ? 1 + 0.25 * Math.sin(this.bob * 21) : 0.7) - this.dip) * damp(16, dt)
+    } else this.dip *= Math.exp(-dt * 5)
+  }
+  private placeIndicator(dt: number) {
+    const { line, rig, bobber, tippet } = this, on = this.nymph && this.mode !== 'landed'
+    bobber.visible = tippet.line.visible = on
+    if (!on) return
+    let e = line.fly
+    if (this.mode === 'fight') { // it slid up the line with the fish on
+      const q = clamp(1 - rig.len / Math.max(line.length, 0.1)) * (N - 1), i = Math.min(N - 2, Math.floor(q)), a = line.node(i), b = line.node(i + 1), k = q - i
+      e = { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k), z: lerp(a.z, b.z, k) }
+      tippet.line.visible = false
+    } else {
+      if (this.mode !== 'drift' && this.mode !== 'fall') rig.update(dt, e, false, this.world.river, flySpec(this.flyId).sink!)
+      tippet.set(e, rig, rig.len)
+    }
+    const afloat = this.mode === 'drift'
+    bobber.position.set(e.x, e.y + (afloat ? 0.022 - this.dip * 0.13 + Math.sin(this.bob * 3.1) * 0.003 : 0), e.z)
+    bobber.rotation.z = afloat ? Math.sin(this.bob * 2.3) * 0.12 + this.dip * 0.7 : 0
+  }
+
   private updateDrift(dt: number) {
     const { line } = this, f = line.fly
-    const bad = line.drag > 0.16 && !line.mending
+    const bad = (line.drag > 0.16 || (this.nymph && this.rig.snagged)) && !line.mending
     this.dragT = bad ? this.dragT + dt : 0
     if (this.landT > 0.25) this.free = bad ? 0 : this.free + dt
     if (line.drag > 0.17 && line.onWater) { // a dragging fly cuts a little V
@@ -534,6 +597,19 @@ export class Game {
     this.aim.x += (x - this.aim.x) * damp(14, dt); this.aim.z += (z - this.aim.z) * damp(14, dt)
   }
 
+  /** You get the hook-set cue for your first two trout on nymphs. After that, read the indicator. */
+  private get learning() { return this.catches.filter((c) => isNymph(c.fly)).length < 2 }
+  private nymphTip(r: { dir: 1 | -1; need: number }, slack: number, drag: boolean) {
+    const { rig } = this
+    if (rig.snagged) return 'Snagged on the bottom. Click to pop it loose, then press Q to fish shallower.'
+    if (this.nymphCasts > 8 && !this.learning) return ''
+    if (drag || (r.need > 0.14 && slack < 0.5)) return r.dir > 0 ? 'Drag lifts the nymph. Hold A to mend upstream.' : 'Drag lifts the nymph. Hold D to mend downstream.'
+    if (rig.since < 1.6) return 'That tick was the bottom, so the depth is about right.'
+    if (rig.len < rig.tether - 0.02 || this.landT < rig.tether / flySpec(this.flyId).sink!) return 'Let it sink.'
+    if (rig.frac < 0.5) return 'The nymph is riding high. Press E to fish deeper.'
+    return 'Good depth. Watch the indicator, and set the hook when it dips.'
+  }
+
   private updateHud(dt: number) {
     const { line, world } = this
     let ring: Ring = { kind: 'none' }
@@ -551,22 +627,24 @@ export class Game {
       const k = this.fight
       ring = { kind: 'fight', tension: k.tension, danger: 0.8, stamina: k.stamina, jump: k.jump >= 0 && this.held }
       if (this.catches.length < 3) tip = k.jump >= 0 ? 'Let go when it jumps.' : k.run > 0 ? 'It is running. Let go to give line, and pull the rod against it.' : 'It is resting. Hold to reel.'
-    } else if (taking) { ring = { kind: 'take' }; if (this.catches.length < 3) tip = 'It has the fly. Click now.' }
+    } else if (taking && (!this.nymph || this.learning)) { ring = { kind: 'take' }; if (this.catches.length < 3 || this.nymph) tip = this.nymph ? 'The indicator went under. Click now.' : 'It has the fly. Click now.' }
     else if (this.mode === 'drift' || this.mode === 'fall') {
       const r = line.read(world.river)
       const slack = line.slack(), drag = line.drag > 0.16 && this.landT > 0.4 && !line.mending
-      ring = this.charge >= 0 ? { kind: 'mend', power: clamp(this.charge), ideal: r.ideal, dir: this.chargeDir } : { kind: 'drift', slack, drag, free: this.free }
+      ring = this.charge >= 0 ? { kind: 'mend', power: clamp(this.charge), ideal: r.ideal, dir: this.chargeDir } : { kind: 'drift', slack, drag, free: this.free, nymph: this.nymph ? { frac: this.rig.frac, depth: this.rig.depth, snag: this.rig.snagged, tick: this.rig.since < 0.5 } : undefined }
       if (this.charge >= 0) { if (this.mends < 4) tip = 'Release in the green to flip the line without moving the fly.' }
       else if (this.mode === 'drift' && novice) {
         if (r.need > 0.14 && (slack < 0.9 || drag)) tip = r.dir > 0 ? 'The current is pulling your line ahead of the fly. Hold A to mend upstream.' : 'Slow water is holding your line back. Hold D to mend downstream.'
         else if (this.landT > 1) tip = 'Good drift. Hold W to feed line, hold the mouse to cast again, or press R to reel in and wade.'
       }
-      if (this.mode === 'drift') marks.fly = { ...this.px(line.fly), drag }
+      if (this.nymph && this.charge < 0 && this.mode === 'drift') tip = this.nymphTip(r, slack, drag)
+      if (this.mode === 'drift' && (!this.nymph || drag)) marks.fly = { ...this.px(line.fly), drag }
     } else if (this.mode === 'ready') {
       const w = this.wader
       if (this.wadeT < 1.4) ring = { kind: 'wade', noise: w.noise, depth: depthName(w.depth), strain: clamp(w.push / MAX_PUSH) }
       if (this.waded && this.waded < 14) tip = 'Short steps are quiet. Long strides push waves that trout feel.'
-      else if (this.casts < 3) tip = this.waded ? 'Hold the mouse to cast. Aim a few feet upstream of a rising trout.' : 'Hold the mouse to cast a few feet upstream of a rising trout, or wade closer with W A S D.'
+      else if (this.nymph && this.nymphCasts < 3) tip = 'Cast 3 or 4 metres upstream of the fish, so the nymph has time to sink.'
+      else if (!this.nymph && this.casts < 3) tip = this.waded ? 'Hold the mouse to cast. Aim a few feet upstream of a rising trout.' : 'Hold the mouse to cast a few feet upstream of a rising trout, or wade closer with W A S D.'
     }
     marks.wary = world.trout.filter((t) => t.wary > 0.12 && t.pressed && t.state !== 'hooked' && !t.gone).map((t) => ({ ...this.px({ x: t.pos.x, y: 0, z: t.pos.z }), k: clamp(t.wary / 0.9) }))
     this.hud.setMode(this.mode === 'ready' ? 'wade' : this.mode === 'drift' || this.mode === 'fall' ? 'line' : '')

@@ -133,16 +133,16 @@ vec3 swim(vec3 p, out float ang){
   return vec3(p.x+n*p.z,p.y,z+c*p.z);
 }`
 
-export interface SwimUniforms { uPhase: { value: number }; uAmp: { value: number }; uCurve: { value: number }; uJaw: { value: number }; uGill: { value: number } }
+export interface SwimUniforms { uPhase: { value: number }; uAmp: { value: number }; uCurve: { value: number }; uJaw: { value: number }; uGill: { value: number }; uFlash: { value: number } }
 
 let shared: { body: THREE.BufferGeometry; upper: THREE.BufferGeometry; lower: THREE.BufferGeometry; eye: THREE.BufferGeometry; eyeT: THREE.Texture } | null = null
 
 /** Water eats most of the light on a holding fish. Give some back so it can be spotted from the bank. */
-const LIFT = 'outgoingLight*=1.+.95*smoothstep(.02,-.3,vW.y);'
+const LIFT = 'outgoingLight*=1.+.95*smoothstep(.02,-.3,vW.y)+1.1*smoothstep(-.4,-1.1,vW.y); outgoingLight+=uFlash*(uSunCol*.5+uAmb*1.1)*vec3(1.,.97,.86);'
 
 export class TroutModel {
   readonly root = new THREE.Group()
-  readonly swim: SwimUniforms = { uPhase: { value: Math.random() * 6 }, uAmp: { value: 0.03 }, uCurve: { value: 0 }, uJaw: { value: 0 }, uGill: { value: 0 } }
+  readonly swim: SwimUniforms = { uPhase: { value: Math.random() * 6 }, uAmp: { value: 0.03 }, uCurve: { value: 0 }, uJaw: { value: 0 }, uGill: { value: 0 }, uFlash: { value: 0 } }
   private mats: THREE.Material[] = []
 
   constructor(id: SpeciesId, env: THREE.Texture | null) {
@@ -150,7 +150,7 @@ export class TroutModel {
     const skin = troutSkin(id)
     const vn = /* glsl */ `float sa; vec3 sp=swim(position,sa); { float c=cos(sa),n=sin(sa); objectNormal=vec3(objectNormal.x*c+objectNormal.z*n,objectNormal.y,-objectNormal.x*n+objectNormal.z*c); }`
     const mk = <T extends THREE.Material>(m: T, key: string, extra = '', light = '') => {
-      patch(m, { key: 'trout-' + key, uniforms: this.swim as unknown as Record<string, THREE.IUniform>, vertPars: BEND, vertNormal: vn, vert: `transformed=sp;${extra}`, light: light + LIFT })
+      patch(m, { key: 'trout-' + key, uniforms: this.swim as unknown as Record<string, THREE.IUniform>, vertPars: BEND, fragPars: 'uniform float uFlash;', vertNormal: vn, vert: `transformed=sp;${extra}`, light: light + LIFT })
       this.mats.push(m)
       return m
     }

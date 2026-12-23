@@ -1,0 +1,515 @@
+import * as THREE from 'three'
+import type { Trout } from '../fish/trout'
+import type { Water } from '../render/water'
+import type { Sound } from '../ui/audio'
+import type { Catch, Hud, Ring } from '../ui/hud'
+import { clamp, damp, lerp, smooth } from '../world/noise'
+import { zc, type Flow } from '../world/river'
+import type { World } from '../world/scene'
+import { FLIES, type FlyId } from './flies'
+import { FlyLine, N, gradeStroke, loopTime, type Grade } from './line'
+import { LineRibbon, type Particles, Rod, buildFly } from './tackle'
+
+type Mode = 'menu' | 'ready' | 'back' | 'fwd' | 'fall' | 'drift' | 'fight' | 'landed'
+const SAVE = 'dead-drift'
+const deg = THREE.MathUtils.degToRad
+
+export class Game {
+  mode: Mode = 'menu'
+  readonly rod = new Rod()
+  readonly line = new FlyLine()
+  readonly ribbon = new LineRibbon()
+  readonly group = new THREE.Group()
+  world!: World
+  /** Cursor in -1..1, y up. */
+  cursor = new THREE.Vector2(0, -0.1)
+  read = false
+  feed = 0
+  private fly: THREE.Group
+  private flyId: FlyId = 'adams'
+  private net = buildNet()
+  private yaw = -1.34
+  private pitch = -0.035
+  private fov = 54
+  private aim = new THREE.Vector3()
+  private aimRaw = new THREE.Vector3()
+  private held = false
+  private st = 0
+  private T = 1
+  private form = 0.55
+  private falses = 0
+  private kick = new THREE.Vector3()
+  private free = 0
+  private dragT = 0
+  private charge = -1
+  private chargeDir: 1 | -1 = 1
+  private flick = { t: 9, dir: 1 }
+  private landT = 0
+  private f: Flow = { x: 0, z: 0, speed: 0 }
+  private fish: Trout | null = null
+  private fight = { stamina: 1, tension: 0.3, over: 0, slack: 0, run: 0, rest: 0, heading: 0, jump: -1, jumpH: 0.6, hold: 1, vx: 0, vz: 0, click: 0, bowed: false, age: 0 }
+  private catches: Catch[] = []
+  private casts = 0
+  private mends = 0
+  private bob = 0
+  private wake = 0
+  private menuT = 0
+
+  constructor(private cam: THREE.PerspectiveCamera, private water: Water, private parts: Particles, private hud: Hud, private snd: Sound) {
+    this.fly = buildFly(FLIES[0])
+    this.group.add(this.rod.group, this.ribbon.mesh, this.fly, this.net)
+    this.net.visible = false
+    try { this.catches = JSON.parse(localStorage.getItem(SAVE) ?? '[]') } catch { this.catches = [] }
+    hud.catches = this.catches
+    hud.setFly(this.flyId)
+  }
+
+  enter(world: World) {
+    this.world = world
+    this.fish = null
+    this.net.visible = false
+    this.hud.hideCatch()
+    this.snd.river(world.river.beat.baseSpeed + 0.4)
+    this.aim.set(-3, 0, zc(-3) - 1)
+  }
+  begin() { this.reset(); this.mode = 'ready'; this.casts = this.catches.length ? 9 : 0 }
+  toMenu() { this.mode = 'menu'; this.hud.hideCatch(); this.net.visible = false; this.fish = null; this.charge = -1 }
+
+  private reset() {
+    this.mode = 'ready'; this.held = false; this.charge = -1; this.free = 0; this.falses = 0
+    this.line.hang(this.rod.tip, 2.1)
+  }
+  setFly(id: FlyId) {
+    if (id === this.flyId || this.mode === 'fight' || this.mode === 'landed') return
+    this.flyId = id
+    this.group.remove(this.fly)
+    this.fly.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose() } })
+    this.fly = buildFly(FLIES.find((f) => f.id === id)!)
+    this.group.add(this.fly)
+    this.hud.setFly(id)
+    this.snd.click()
+    if (this.mode !== 'menu') { this.reset(); this.hud.flash(FLIES.find((f) => f.id === id)!.note) }
+  }
+
+  // ---------- input ----------
+  press() {
+    if (this.held) return
+    this.held = true
+    if (this.mode === 'ready') { this.line.length = 5.5; this.form = 0.55; this.falses = 0; this.stroke('back') }
+    else if (this.mode === 'drift' || this.mode === 'fall') this.lift()
+    else if (this.mode === 'fwd') { this.judge(); this.falses++; this.stroke('back') }
+  }
+  release() {
+    if (!this.held) return
+    this.held = false
+    if (this.mode === 'back') { this.judge(); this.stroke('fwd') }
+  }
+  mendDown(dir: 1 | -1) { if ((this.mode === 'drift' || this.mode === 'fall') && this.charge < 0) { this.charge = 0; this.chargeDir = dir } }
+  mendUp() {
+    if (this.charge < 0) return
+    const power = clamp(this.charge), dir = this.chargeDir
+    this.charge = -1
+    if (this.mode !== 'drift' && this.mode !== 'fall') return
+    const { river } = this.world, r = this.line.read(river), mid = this.line.node(N >> 1)
+    river.flow(mid.x, mid.z, this.f)
+    const s = Math.max(0.05, Math.hypot(this.f.x, this.f.z))
+    const right = dir === r.dir || r.need < 0.14
+    this.line.startMend(power, (-this.f.x / s) * dir, (-this.f.z / s) * dir, right ? 1 : 0)
+    this.flick = { t: 0, dir }
+    this.snd.swish(power * 0.6)
+    this.mends++
+    const tooMuch = power > r.ideal + 0.2
+    if (!right) this.hud.word(dir > 0 ? 'Wrong way, mend down' : 'Wrong way, mend up', '#ff6242')
+    else if (tooMuch) { this.hud.word('Moved the fly', '#ff6242'); const f = this.line.fly; this.water.ring(f.x, f.z, 0.3); this.near(f.x, f.z, 2.4, 0.22) }
+    else if (power < r.ideal - 0.2) this.hud.word('Too short')
+    else this.hud.word('Clean mend', '#8fd6c4')
+  }
+
+  /** Picking up: a hook set if a trout has the fly, otherwise the start of a new cast. */
+  private lift() {
+    const f = this.line.fly
+    const t = this.world.trout.find((q) => q.busy)
+    if (t?.state === 'take') {
+      const good = t.t > 0.14 && t.t < 1.0
+      this.startFight(t, good ? 1 : 0.6)
+      this.hud.flash(good ? 'Fish on!' : 'Lightly hooked. Easy.')
+      return
+    }
+    if (t) { this.hud.flash(t.state === 'rise' ? 'Too soon. Let it turn down with the fly.' : 'You pulled it away from a looker', true); t.spook(0.5) }
+    if (this.mode === 'drift') { this.water.ring(f.x, f.z, 0.34, 0.8); this.parts.splash(f.x, 0, f.z, 7, 1.1); this.snd.dimple(); this.near(f.x, f.z, 1.6, 0.35) }
+    this.line.length = clamp(Math.hypot(f.x - this.rod.tip.x, f.z - this.rod.tip.z), 4.5, 16)
+    this.form = 0.6; this.falses = 0
+    this.stroke('back')
+  }
+  private near(x: number, z: number, r: number, k: number) {
+    for (const t of this.world.trout) { const d = Math.hypot(t.pos.x - x, t.pos.z - z); if (d < r && t.state !== 'hooked') t.spook(k * (1.3 - d / r)) }
+  }
+
+  // ---------- casting ----------
+  private need() { return clamp(Math.hypot(this.aim.x - this.world.eye.x, this.aim.z - this.world.eye.z) - 1.5, 3.5, 16.5) }
+  private stroke(m: 'back' | 'fwd') {
+    this.mode = m; this.st = 0; this.T = loopTime(this.line.length); this.charge = -1; this.free = 0
+    const a = this.az()
+    this.kick.set(Math.sin(a), 0.1, -Math.cos(a)).multiplyScalar(m === 'back' ? 0.85 : -0.95)
+    this.snd.swish(clamp(this.line.length / 15))
+  }
+  private judge(): Grade {
+    const g = gradeStroke(this.st, this.T)
+    this.hud.stroke(g)
+    const need = this.need(), d = need - this.line.length
+    if (g === 'perfect') { this.form = Math.min(1, this.form + 0.24); this.snd.perfect() }
+    else if (g === 'good') this.form = Math.min(1, this.form + 0.07)
+    else { this.form = Math.max(0.08, this.form - 0.34); if (g === 'early') this.snd.crack() }
+    const shoot = g === 'perfect' ? 2.6 : g === 'good' ? 1.5 : -1
+    this.line.length = clamp(this.line.length + (shoot < 0 ? shoot : clamp(d, -shoot, shoot)), 4.5, 16.5)
+    if (this.falses > 4) for (const t of this.world.trout) if (Math.hypot(t.pos.x - this.aim.x, t.pos.z - this.aim.z) < 2.6) t.spook(0.12)
+    return g
+  }
+  private az() { return Math.atan2(this.aim.x - this.world.eye.x, -(this.aim.z - this.world.eye.z)) }
+  private landing() {
+    const { eye } = this.world, a = this.az(), d = Math.min(this.line.length, this.need()) + 1.5
+    return { x: eye.x + Math.sin(a) * d, z: eye.z - Math.cos(a) * d }
+  }
+
+  private present() {
+    const { river } = this.world, p = this.landing()
+    const miss = Math.pow(1 - this.form, 1.3) * 1.5, a = Math.random() * 6.283
+    let x = p.x + Math.cos(a) * miss, z = p.z + Math.sin(a) * miss * 0.8
+    if (this.form < 0.3) { x = lerp(this.world.eye.x, x, 0.72); z = lerp(this.world.eye.z, z, 0.72); this.hud.word('Piled up', '#ff6242') }
+    const w = river.halfWidth(x) - 0.35, n = clamp(river.toN(x, z), -w, w)
+    z = n + zc(x)
+    this.line.layDown(this.rod.tip, x, z, 0.16 + 0.3 * this.form + (this.form < 0.3 ? 0.7 : 0), Math.random() * 6)
+    this.mode = 'fall'; this.landT = 0; this.free = 0; this.casts++
+  }
+
+  private touchdown() {
+    const f = this.line.fly, hard = 1 - this.form
+    this.mode = 'drift'; this.landT = 0; this.free = 0; this.dragT = 0
+    this.water.ring(f.x, f.z, 0.12 + hard * 0.4)
+    for (let i = 8; i < N - 4; i += 7) { const q = this.line.node(i); if (q.y < 0.1) this.water.ring(q.x, q.z, 0.06 + hard * 0.16, 0.35) }
+    if (hard > 0.5) { this.parts.splash(f.x, 0, f.z, 9, 1.2); this.snd.splash(0.25) } else this.snd.dimple()
+    if (hard > 0.35) this.near(f.x, f.z, 2.1, hard * 0.75)
+  }
+
+  // ---------- fight ----------
+  private startFight(t: Trout, hold: number) {
+    this.fish = t; t.hook(); this.mode = 'fight'; this.charge = -1
+    this.fight = { stamina: 1, tension: 0.45, over: 0, slack: 0, run: 1.2, rest: 0, heading: 2.6, jump: -1, jumpH: 0.6, hold, vx: 0, vz: 0, click: 0, bowed: false, age: 0 }
+    this.water.ring(t.pos.x, t.pos.z, 0.55, 0.9); this.parts.splash(t.pos.x, 0, t.pos.z, 26, 2.2); this.snd.splash(0.8)
+    this.kick.set(0, 0.7, 0.5)
+    for (const o of this.world.trout) if (o !== t && Math.hypot(o.pos.x - t.pos.x, o.pos.z - t.pos.z) < 2.5) o.spook(0.5)
+  }
+
+  private updateFight(dt: number) {
+    const t = this.fish!, k = this.fight, { river, eye } = this.world, tip = this.rod.tip
+    const size = clamp(0.45 + t.lb * 0.2, 0.45, 1.35) * t.spec.fight
+    const ox = t.pos.x - eye.x, oz = t.pos.z - eye.z, dist = Math.hypot(ox, oz) || 1
+    const running = k.run > 0
+    if (running) { k.run -= dt; if (k.run <= 0) k.rest = 0.7 + Math.random() * 1.5 + (1 - k.stamina) * 1.3 }
+    else if ((k.rest -= dt) <= 0) {
+      k.run = (0.8 + Math.random() * 1.7) * (0.4 + 0.6 * k.stamina)
+      const roll = Math.random() // downstream, across, or up into the current
+      k.heading = roll < 0.5 ? 0.25 + Math.random() * 0.5 : roll < 0.75 ? 1.2 + Math.random() * 0.7 : 2.5 + Math.random() * 0.5
+      if (Math.random() < t.spec.jumps * k.stamina * 0.9 && k.stamina > 0.25) { k.jump = 0; k.jumpH = 0.45 + Math.random() * 0.45; k.bowed = !this.held; this.breach(t, 1) }
+    }
+    if (dist < 4 && k.stamina > 0.34 && !running) { k.run = 1.1; k.heading = 0.6 + Math.random() * 1.6 } // sees you and bolts
+
+    // keep it in the river
+    const n = river.toN(t.pos.x, t.pos.z), w = river.halfWidth(t.pos.x)
+    if (n < -w + 1.3) k.heading = lerp(k.heading, -0.5, dt * 6)
+    if (n > w - 2.2) k.heading = lerp(k.heading, 1.4, dt * 6)
+    if (t.pos.x > 9) k.heading = lerp(k.heading, 2.4, dt * 5)
+    if (t.pos.x < -14) k.heading = lerp(k.heading, 0.6, dt * 5)
+
+    const sp = (running ? 1.5 + size * 1.25 : 0.3) * (0.3 + 0.7 * k.stamina)
+    river.flow(t.pos.x, t.pos.z, this.f)
+    let vx = Math.cos(k.heading) * sp + this.f.x * 0.3 * (1 - k.stamina), vz = -Math.sin(k.heading) * sp
+    const ux = ox / dist, uz = oz / dist
+    let rad = vx * ux + vz * uz // speed straight away from you
+    // rod low to the side opposite its run turns the fish and tires it faster
+    const fx = this.toScreen(t.pos).x
+    const against = running ? clamp((this.cursor.x - fx) * -Math.sign(vx) * 1.6) : 0
+    const jumping = k.jump >= 0
+
+    let want: number
+    if (this.held) {
+      want = 0.4 + 0.1 * size + Math.max(0, rad) * 0.3 * size + (running ? 0.2 * k.stamina : 0) + against * 0.05 + (jumping ? 0.6 : 0)
+      const cut = Math.max(0, rad) * (0.62 + 0.15 * against)
+      vx -= ux * cut; vz -= uz * cut; rad -= cut
+      const reel = (running ? 0.25 : 1.25) * (1.25 - 0.55 * k.stamina)
+      vx -= ux * reel; vz -= uz * reel
+      k.click += dt * 9 * (running ? 0.4 : 1)
+      this.rod.crank.rotation.y -= dt * 8
+    } else {
+      want = 0.17 + Math.max(0, rad) * 0.09 * size - Math.max(0, -rad) * 0.2 - (running ? 0 : 0.085)
+      k.click += Math.max(0, rad) * dt * 17
+      this.rod.crank.rotation.y += Math.max(0, rad) * dt * 16
+    }
+    if (k.click > 1) { k.click %= 1; this.snd.click() }
+    k.tension += (Math.max(0, want) - k.tension) * damp(jumping ? 9 : 4.2, dt)
+    k.stamina = Math.max(0, k.stamina - dt * (0.012 + k.tension * 0.082 * (1 + 0.8 * against)) * (running ? 1.25 : 0.9) / Math.pow(0.55 + t.lb * 0.38, 0.62))
+
+    k.vx += (vx - k.vx) * damp(6, dt); k.vz += (vz - k.vz) * damp(6, dt)
+    t.pos.x += k.vx * dt; t.pos.z += k.vz * dt
+    const bed = river.height(t.pos.x, t.pos.z)
+
+    if (jumping) {
+      k.jump += dt / 0.85
+      if (!this.held) k.bowed = true
+      t.pos.y = 4 * k.jumpH * k.jump * (1 - k.jump) + 0.02
+      t.pitch = lerp(1.0, -0.9, k.jump); t.roll = Math.sin(k.jump * 9) * 0.7
+      if (k.jump >= 1) {
+        k.jump = -1; this.breach(t, 1.2); k.rest = 0.5; k.run = 0
+        if (k.bowed && !this.held) { k.stamina *= 0.9; this.hud.word('Good bow', '#8fd6c4') }
+      }
+    } else {
+      const y = Math.max(bed + 0.12, lerp(-0.09, -0.3, k.stamina) - (running ? 0.05 : 0))
+      t.pos.y += (y - t.pos.y) * damp(4, dt)
+      t.pitch += (0.1 * (1 - k.stamina) - t.pitch) * damp(4, dt)
+      t.roll += ((k.stamina < 0.25 ? 0.75 * (1 - k.stamina * 4) : 0) - t.roll) * damp(2, dt)
+      if (running && t.pos.y > -0.3 && Math.random() < dt * 7) this.water.ring(t.pos.x, t.pos.z, 0.16, 0.5)
+    }
+    // facing: mostly along its own swimming, dragged toward the line when beaten
+    const hx = lerp(Math.cos(k.heading), -ux, this.held ? 0.55 * (1 - k.stamina * 0.7) : 0), hz = lerp(-Math.sin(k.heading), -uz, this.held ? 0.55 * (1 - k.stamina * 0.7) : 0)
+    t.face(Math.atan2(-hz, hx), 6, dt)
+    t.animate(dt, running ? 1.4 : 0.5 + 0.3 * k.stamina, 0.15)
+
+    // failure and success
+    k.age += dt // the first moment is free: you are still holding from the hook set
+    k.over = k.tension > 0.86 && k.age > 1.3 ? k.over + dt : Math.max(0, k.over - dt * 2)
+    k.slack = k.tension < 0.1 ? k.slack + dt : Math.max(0, k.slack - dt * 1.5)
+    if (k.over > 0.5) { this.snd.snap(); this.lose('Broke you off. Give line when it runs.'); return }
+    if (k.slack > 2.4 * k.hold) { this.lose('It threw the hook. Keep the line tight.'); return }
+    if (dist < 3.4 && k.stamina <= 0.36) { this.land(); return }
+
+    const m = t.mouth
+    this.line.tight(dt, tip, m, 0.45 * clamp(1 - k.tension * 1.6))
+    this.line.length = dist
+  }
+  private breach(t: Trout, p: number) { this.water.ring(t.pos.x, t.pos.z, 0.5 * p, 1.1); this.water.ring(t.pos.x + 0.1, t.pos.z, 0.3 * p, 0.7); this.parts.splash(t.pos.x, 0, t.pos.z, 38, 2.6 * p); this.snd.splash(p) }
+  private lose(msg: string) {
+    const t = this.fish!
+    t.release(t.pos.clone()); this.fish = null
+    this.hud.flash(msg, true)
+    this.reset()
+  }
+
+  private land() {
+    const t = this.fish!
+    this.mode = 'landed'; this.landT = 0; this.held = false
+    const c: Catch = { species: t.spec.id, inches: t.inches, lb: t.lb, beat: this.world.river.beat.id, fly: this.flyId, at: Date.now() }
+    const best = this.catches.every((o) => o.species !== c.species || o.inches < c.inches)
+    this.catches.push(c)
+    try { localStorage.setItem(SAVE, JSON.stringify(this.catches.slice(-400))) } catch { /* private window: keep playing */ }
+    this.snd.land(); this.snd.splash(0.5)
+    this.hud.say('')
+    this.net.visible = true
+    this.net.scale.setScalar(t.len)
+    this.hud.showCatch(c, best)
+    this.line.hang(this.rod.tip, 1.5)
+  }
+  letGo() {
+    if (this.mode !== 'landed' || !this.fish) return
+    const t = this.fish
+    t.release(new THREE.Vector3(t.pos.x, -0.15, t.pos.z))
+    this.breach(t, 0.6)
+    this.fish = null; this.net.visible = false
+    this.hud.hideCatch(); this.reset()
+    this.hud.flash('Back it goes')
+  }
+
+  // ---------- frame ----------
+  private toScreen(p: { x: number; y: number; z: number }) { return new THREE.Vector3(p.x, p.y, p.z).project(this.cam) }
+  private px(p: { x: number; y: number; z: number }) { const s = this.toScreen(p); return { x: (s.x * 0.5 + 0.5) * innerWidth, y: (-s.y * 0.5 + 0.5) * innerHeight } }
+
+  update(dt: number) {
+    const { eye, river } = this.world
+    const { cam, line, rod } = this
+    this.bob += dt; this.st += dt; this.landT += dt; this.flick.t += dt
+
+    this.updateCamera(dt, eye)
+    if (this.mode !== 'menu' && this.mode !== 'landed') this.updateAim(dt, river, eye)
+
+    // --- rod ---
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw)
+    const grip = new THREE.Vector3(0.27, -0.37 + Math.sin(this.bob * 1.1) * 0.003, -0.52)
+    let elv = 34, stiff = 7, rodAz = this.az()
+    const load = new THREE.Vector3()
+    if (this.mode === 'back') { elv = this.st < 0.09 ? 88 : 122; stiff = 15; grip.y += 0.14 * smooth(0, 0.3, this.st) }
+    else if (this.mode === 'fwd') { elv = 47; stiff = 16; grip.z -= 0.12 * smooth(0, 0.2, this.st) * (1 - smooth(0.3, 0.8, this.st)) }
+    else if (this.mode === 'fall') { elv = 20; stiff = 5 }
+    else if (this.mode === 'drift') { elv = 9; stiff = 4 }
+    else if (this.mode === 'fight' && this.fish) {
+      elv = this.held ? 68 : 50; stiff = 5
+      const p = this.fish.pos, d = new THREE.Vector3(p.x, p.y, p.z).sub(rod.tip).normalize()
+      load.copy(d).multiplyScalar(0.12 + this.fight.tension * 1.35)
+      if (this.fish.pos.y < 0) load.x += Math.sin(this.bob * 17) * 0.03 * this.fight.stamina
+      const fa = Math.atan2(p.x - eye.x, -(p.z - eye.z))
+      rodAz = fa + clamp(this.cursor.x - this.toScreen(p).x, -1, 1) * 0.75
+    } else if (this.mode === 'menu') { elv = 40; rodAz = this.yaw + 0.1 }
+    if (this.flick.t < 0.5) { const q = Math.sin(Math.PI * clamp(this.flick.t / 0.5)); elv += 30 * q; rodAz += -this.flick.dir * 0.42 * q }
+    if (this.charge >= 0) rodAz += this.chargeDir * 0.16 * clamp(this.charge)
+    if (this.kick.lengthSq() > 1e-4) { load.add(this.kick); this.kick.multiplyScalar(Math.exp(-dt * 13)) }
+    const g = new THREE.Vector3(eye.x + grip.x * cy - grip.z * sy, cam.position.y + grip.y, eye.z + grip.x * sy + grip.z * cy)
+    rod.update(dt, g, elv, rodAz, load, stiff)
+    rod.group.visible = this.mode !== 'landed'
+
+    // --- line ---
+    const a = this.az(), ux = Math.sin(a), uz = -Math.cos(a)
+    if (this.mode === 'back') {
+      const x = this.st / this.T
+      line.air(dt, rod.tip, -ux, -uz, Math.pow(clamp(x, 0, 1.02), 0.9), 0.3 + 0.5 * (1 - this.form), Math.max(0, this.st - this.T * 1.1), false, clamp(this.st / 0.22))
+      if (x > 2.3) { this.form = 0.1; this.hud.word('Hit the bank behind you', '#ff6242'); this.held = false; this.snd.crack(); this.reset() }
+    } else if (this.mode === 'fwd') {
+      line.air(dt, rod.tip, ux, uz, Math.pow(clamp(this.st / this.T, 0, 1.02), 0.9), 0.26 + 0.55 * (1 - this.form), Math.max(0, this.st - this.T * 1.15), true, 1)
+      if (this.st > this.T * 1.0 + Math.max(0.2, 0.27 * this.T)) this.present()
+    } else if (this.mode === 'fall' || this.mode === 'drift') {
+      if (this.feed) line.length = clamp(line.length + this.feed * 1.8 * dt, 3.5, 21)
+      if (this.charge >= 0) this.charge = Math.min(1, this.charge + dt / 0.8)
+      const mouth = this.world.trout.find((t) => t.state === 'take')
+      line.simulate(dt, rod.tip, river)
+      if (this.mode === 'fall' && line.onWater) this.touchdown()
+      if (this.mode === 'drift') this.updateDrift(dt)
+      if (mouth) { const m = mouth.mouth, j = (N - 1) * 3; line.p[j] = m.x; line.p[j + 1] = Math.min(m.y, -0.02); line.p[j + 2] = m.z }
+    } else if (this.mode === 'ready' || this.mode === 'menu' || this.mode === 'landed') {
+      line.length = 2.1
+      line.simulate(dt, rod.tip, river)
+    } else if (this.mode === 'fight') this.updateFight(dt)
+
+    // --- trout ---
+    const f = line.fly
+    const info = { x: f.x, z: f.z, onWater: line.onWater, drag: line.drag, free: this.free, id: this.flyId, active: this.mode === 'drift' }
+    for (const t of this.world.trout) if (t.state !== 'hooked') t.update(dt, river, info, {
+      rise: (q, big) => { const m = q.mouth; this.water.ring(m.x, m.z, big ? 0.42 : 0.24, 0.6); this.water.ring(m.x, m.z, big ? 0.26 : 0.14, 0.38); if (big) { this.parts.splash(m.x, 0, m.z, 8, 1.1); this.snd.sip() } else this.snd.dimple() },
+      take: () => {},
+      refuse: (q, why) => { this.water.ring(q.pos.x, q.pos.z, 0.16, 0.5); this.hud.flash(why === 'drag' ? 'Refused: the fly was dragging' : `Refused: not eating the ${FLIES.find((x) => x.id === this.flyId)!.name}`, true) },
+      spat: () => this.hud.flash('It spat the fly. Set sooner.', true),
+    })
+    if (this.mode === 'landed') this.updateLanded(dt)
+
+    // --- fly on the end of the line ---
+    const j = line.node(N - 2), ff = line.fly
+    this.fly.position.set(ff.x, ff.y + (this.mode === 'drift' && ff.y > 0 ? 0.004 : 0), ff.z)
+    this.fly.rotation.y = Math.atan2(j.z - ff.z, ff.x - j.x) + Math.PI
+    this.fly.visible = this.mode !== 'landed'
+    this.ribbon.mesh.visible = this.mode !== 'landed'
+    this.ribbon.uniforms.uHot.value += ((this.mode === 'drift' && line.drag > 0.16 ? 0.75 : this.mode === 'fight' ? smooth(0.7, 1, this.fight.tension) : 0) - this.ribbon.uniforms.uHot.value) * damp(6, dt)
+    this.ribbon.update(line)
+    this.water.uniforms.uReveal.value += ((this.read && this.mode !== 'landed' && this.mode !== 'menu' ? 1 : 0) - this.water.uniforms.uReveal.value) * damp(6, dt)
+    this.water.update(dt, river)
+    this.parts.update(dt)
+    this.updateHud(dt)
+  }
+
+  private updateDrift(dt: number) {
+    const { line } = this, f = line.fly
+    const bad = line.drag > 0.16 && !line.mending
+    this.dragT = bad ? this.dragT + dt : 0
+    if (this.landT > 0.25) this.free = bad ? 0 : this.free + dt
+    if (line.drag > 0.17 && line.onWater) { // a dragging fly cuts a little V
+      this.wake += dt * (4 + line.drag * 10)
+      if (this.wake > 1) { this.wake = 0; this.water.ring(f.x, f.z, clamp(line.drag * 0.3, 0.05, 0.22), 0.5) }
+    }
+  }
+
+  private updateLanded(dt: number) {
+    const t = this.fish!, { eye } = this.world, l = t.len
+    t.pos.set(eye.x - 0.6, l * 0.115 + Math.sin(this.bob * 1.4) * 0.006, eye.z - 2.1)
+    t.yaw = Math.PI + 0.2 + Math.sin(this.bob * 0.5) * 0.16
+    t.pitch = 0.04 + Math.sin(this.bob * 0.9) * 0.015; t.roll = -0.12
+    const tired = Math.max(0, Math.sin(this.bob * 0.7) - 0.86) * 5
+    t.animate(dt, 0.02 + tired, 0.14 + 0.12 * Math.sin(this.bob * 3.2))
+    this.net.position.set(t.pos.x + l * 0.02, 0.0, t.pos.z - l * 0.06)
+    if (Math.random() < dt * 5) { this.parts.splash(t.pos.x + (Math.random() - 0.5) * l * 0.6, l * 0.02, t.pos.z + 0.03, 1, 0.12); this.water.ring(t.pos.x + (Math.random() - 0.5) * l * 0.7, t.pos.z + 0.03, 0.05, 0.3) }
+  }
+
+  private updateCamera(dt: number, eye: THREE.Vector3) {
+    const { cam } = this
+    let yaw = -0.44 + this.cursor.x * 0.62, pitch = -0.19 + this.cursor.y * 0.13, fov = 54, k = 2.6
+    const pos = new THREE.Vector3(eye.x, eye.y + Math.sin(this.bob * 0.9) * 0.006, eye.z)
+    if (this.mode === 'menu') {
+      this.menuT += dt
+      yaw = -1.34 + Math.sin(this.menuT * 0.07) * 0.1 + this.cursor.x * 0.05; pitch = -0.035 + this.cursor.y * 0.02; fov = 50; k = 1.2
+      pos.y -= 0.7
+    } else if (this.mode === 'drift' || this.mode === 'fall') fov = 45
+    else if (this.mode === 'back' || this.mode === 'fwd') { fov = 60; pitch += 0.085; k = 3.2 } // look up at the loop
+    else if (this.mode === 'fight' && this.fish) {
+      const p = this.fish.pos
+      yaw = lerp(yaw, Math.atan2(p.x - eye.x, -(p.z - eye.z)), 0.78); fov = clamp(54 - Math.hypot(p.x - eye.x, p.z - eye.z) * 1.75, 34, 47) // lean in on a far fish
+      pitch = lerp(pitch, -Math.atan2(eye.y, Math.hypot(p.x - eye.x, p.z - eye.z)) + 0.05, 0.75)
+    } else if (this.mode === 'landed' && this.fish) {
+      const t = this.fish, l = t.len, wide = cam.aspect > 1.1
+      pos.set(t.pos.x + (wide ? l * 0.2 : 0), 0.03 + l * 0.82, t.pos.z + l * (wide ? 1.65 : 2.9)); yaw = wide ? 0.03 : 0; pitch = wide ? -0.2 : -0.44; fov = 42; k = 5
+    }
+    this.yaw += (yaw - this.yaw) * damp(k, dt); this.pitch += (pitch - this.pitch) * damp(k, dt); this.fov += (fov - this.fov) * damp(2.2, dt)
+    if (cam.position.distanceTo(pos) > 30) cam.position.copy(pos)
+    cam.position.lerp(pos, damp(this.mode === 'landed' ? 3.4 : 4.5, dt))
+    cam.rotation.set(this.pitch, -this.yaw, 0, 'YXZ')
+    cam.fov = cam.aspect < 1 ? this.fov * 1.25 : this.fov
+    cam.updateProjectionMatrix(); cam.updateMatrixWorld()
+    this.ribbon.uniforms.uPx.value = (2 * Math.tan(deg(cam.fov) / 2)) / innerHeight
+    this.parts.setHeight(innerHeight / (2 * Math.tan(deg(cam.fov) / 2)))
+  }
+
+  private updateAim(dt: number, river: World['river'], eye: THREE.Vector3) {
+    const d = new THREE.Vector3(this.cursor.x, this.cursor.y, 0.5).unproject(this.cam).sub(this.cam.position).normalize()
+    const t = d.y < -0.02 ? -this.cam.position.y / d.y : 60
+    this.aimRaw.copy(this.cam.position).addScaledVector(d, Math.min(t, 60)); this.aimRaw.y = 0
+    let dx = this.aimRaw.x - eye.x, dz = Math.min(-0.6, this.aimRaw.z - eye.z)
+    const l = Math.hypot(dx, dz), c = clamp(l, 4.2, 18); dx *= c / l; dz *= c / l
+    let x = eye.x + dx, z = eye.z + dz
+    const w = river.halfWidth(x) - 0.3
+    z = Math.max(z, zc(x) - w); x = clamp(x, -17, 14)
+    this.aim.x += (x - this.aim.x) * damp(14, dt); this.aim.z += (z - this.aim.z) * damp(14, dt)
+  }
+
+  private updateHud(dt: number) {
+    const { line, world } = this
+    let ring: Ring = { kind: 'none' }
+    const marks: Parameters<Hud['draw']>[4] = {}
+    let tip = ''
+    const novice = this.casts < 6 || this.mends < 3
+    const taking = this.mode === 'drift' && world.trout.some((t) => t.state === 'take')
+    if (this.mode === 'back' || this.mode === 'fwd') {
+      const T = this.T, need = this.need()
+      ring = { kind: 'cast', x: this.st / T, perfect: Math.max(0.085, 0.11 * T) / T, good: Math.max(0.19, 0.26 * T) / T, back: this.mode === 'back', out: line.length, need }
+      const p = this.landing(); marks.land = { ...this.px({ x: p.x, y: 0, z: p.z }), ok: line.length >= need - 0.4 }
+      if (this.casts < 5) tip = this.mode === 'back' ? 'Line is unrolling behind you. Release in the gold.'
+        : line.length < need - 0.4 ? 'Press again in the gold to false cast and shoot more line.' : 'You have the distance. Do nothing and let it land.'
+    } else if (this.mode === 'fight' && this.fish) {
+      const k = this.fight
+      ring = { kind: 'fight', tension: k.tension, danger: 0.8, stamina: k.stamina, jump: k.jump >= 0 && this.held }
+      if (this.catches.length < 3) tip = k.jump >= 0 ? 'Let go when it jumps.' : k.run > 0 ? 'It is running. Let go to give line, and pull the rod against it.' : 'It is resting. Hold to reel.'
+    } else if (taking) { ring = { kind: 'take' }; if (this.catches.length < 3) tip = 'It has the fly. Click now.' }
+    else if (this.mode === 'drift' || this.mode === 'fall') {
+      const r = line.read(world.river)
+      const slack = line.slack(), drag = line.drag > 0.16 && this.landT > 0.4 && !line.mending
+      ring = this.charge >= 0 ? { kind: 'mend', power: clamp(this.charge), ideal: r.ideal, dir: this.chargeDir } : { kind: 'drift', slack, drag, free: this.free }
+      if (this.charge >= 0) { if (this.mends < 4) tip = 'Release in the green to flip the line without moving the fly.' }
+      else if (this.mode === 'drift' && novice) {
+        if (r.need > 0.14 && (slack < 0.9 || drag)) tip = r.dir > 0 ? 'The current is pulling your line ahead of the fly. Hold A to mend upstream.' : 'Slow water is holding your line back. Hold D to mend downstream.'
+        else if (this.landT > 1) tip = 'Good drift. Hold W to feed line, or hold the mouse to pick up and cast again.'
+      }
+      if (this.mode === 'drift') marks.fly = { ...this.px(line.fly), drag }
+    } else if (this.mode === 'ready' && this.casts < 3) tip = 'Point at a rising trout, a few feet upstream of it. Hold the mouse to start your back cast.'
+    if (this.mode !== 'landed') this.hud.say(this.mode === 'menu' ? '' : tip)
+    this.hud.draw(dt, (this.cursor.x * 0.5 + 0.5) * innerWidth, (-this.cursor.y * 0.5 + 0.5) * innerHeight, this.mode === 'menu' || this.mode === 'landed' ? { kind: 'none' } : ring, marks)
+    ;(document.getElementById('ring') as HTMLElement).style.visibility = this.mode === 'menu' || this.mode === 'landed' ? 'hidden' : ''
+  }
+}
+
+/** Landing net, one unit long to match a one-unit trout. */
+function buildNet() {
+  const g = new THREE.Group()
+  const wood = new THREE.MeshStandardMaterial({ color: 0x7a4a24, roughness: 0.45 })
+  const pts: THREE.Vector3[] = []
+  for (let i = 0; i < 40; i++) { const a = (i / 40) * 6.283; pts.push(new THREE.Vector3(Math.cos(a) * 0.68, 0.03, Math.sin(a) * 0.33)) }
+  const hoop = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 90, 0.017, 9, true), wood)
+  const handle = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.36, 5, 12), wood); handle.rotation.z = Math.PI / 2; handle.position.set(0.9, 0.03, 0)
+  const l: number[] = [], P = (u: number, v: number) => { const a = u * 6.283, r = 1 - v * v * 0.75; return [Math.cos(a) * 0.68 * r, 0.03 - Math.sin(v * 1.5) * 0.2, Math.sin(a) * 0.33 * r] }
+  for (let i = 0; i < 44; i++) for (let j = 0; j < 9; j++) { const u = (i + (j % 2) * 0.5) / 44, a = P(u, j / 9); l.push(...a, ...P(u + 0.5 / 44, (j + 1) / 9), ...a, ...P(u - 0.5 / 44, (j + 1) / 9)) }
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(l, 3))
+  g.add(hoop, handle, new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x1a2320 })))
+  g.traverse((o) => { o.castShadow = true })
+  return g
+}

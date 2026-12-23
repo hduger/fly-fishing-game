@@ -1,0 +1,217 @@
+import type { Grade } from '../game/line'
+import { BEATS, type Beat } from '../world/beats'
+import { FLIES, type FlyId, type FlySpec } from '../game/flies'
+import { SPECIES, type SpeciesId } from '../fish/species'
+import { clamp } from '../world/noise'
+
+export interface Catch { species: SpeciesId; inches: number; lb: number; beat: string; fly: FlyId; at: number }
+
+export type Ring =
+  | { kind: 'none' }
+  | { kind: 'cast'; x: number; perfect: number; good: number; back: boolean; out: number; need: number }
+  | { kind: 'mend'; power: number; ideal: number; dir: 1 | -1 }
+  | { kind: 'drift'; slack: number; drag: boolean; free: number }
+  | { kind: 'take' }
+  | { kind: 'fight'; tension: number; danger: number; stamina: number; jump: boolean }
+
+const CREAM = '#f6efdc', GOLD = '#f5c451', RED = '#ff6242', TEAL = '#8fd6c4'
+const hex = (n: number) => '#' + n.toString(16).padStart(6, '0')
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (html) e.innerHTML = html; return e }
+
+function flyIcon(f: FlySpec) {
+  const up = f.id === 'adams' || f.id === 'olive'
+  let h = ''
+  for (let i = -5; i <= 5; i++) h += up ? `<path d="M29 15 L${29 + i * 2.5} ${13 + Math.abs(i) * 0.4}"/>` : `<path d="M30 16 L${30 + i * 0.7} ${i % 2 ? 6 : 26}"/>`
+  return `<svg viewBox="0 0 44 32" aria-hidden="true"><path d="M12 17 H33 M12 17 q-3 9 5 9 q5 0 4-5" fill="none" stroke="#c9c5ba" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M12 16 h19" stroke="${hex(f.body)}" stroke-width="${f.id === 'hopper' ? 7 : 5}" stroke-linecap="round"/>
+    ${up ? `<path d="M29 15 l-3-11 h6z" fill="${hex(f.wing)}"/><path d="M12 16 L2 12 M12 16 L2 17" stroke="${hex(f.hackle)}" stroke-width="1"/>` : `<path d="M30 13 L7 8 L10 15 Z" fill="${hex(f.wing)}"/>`}
+    <g stroke="${hex(f.hackle)}" stroke-width="1.3" stroke-linecap="round">${h}</g></svg>`
+}
+const len = (i: number) => `${(Math.round(i * 4) / 4).toString().replace('.25', '¼').replace('.5', '½').replace('.75', '¾')} in`
+const lbs = (w: number) => { const o = Math.round(w * 16); return o >= 16 ? `${Math.floor(o / 16)} lb ${o % 16} oz` : `${o} oz` }
+
+const TOUCH = matchMedia('(pointer: coarse)').matches
+/** The tips are written for keys and a mouse; phones have buttons instead. */
+const forTouch = (t: string) => t
+  .replace('Hold A to', 'Hold Mend up to').replace('Hold D to', 'Hold Mend down to')
+  .replace('Hold W to feed line, or hold the mouse', 'Hold Feed for more line, or press the water')
+  .replace('Hold the mouse', 'Press and hold').replace('Click now', 'Tap now')
+
+export class Hud {
+  readonly root = document.getElementById('ui')!
+  private cv = document.getElementById('ring') as HTMLCanvasElement
+  private c = this.cv.getContext('2d')!
+  private menu = el('section', 'menu')
+  private play = el('div', 'play')
+  private coach = el('p', 'coach')
+  private toast = el('p', 'toast')
+  private card = el('section', 'card')
+  private journal = el('section', 'journal')
+  private flyBtns = new Map<FlyId, HTMLButtonElement>()
+  private place = el('div', 'place')
+  private hatch = el('p', 'hatch')
+  private grade: { t: number; g: string; col: string } | null = null
+  private toastT = 0
+  private picked = BEATS[0].id
+  private readBtn!: HTMLButtonElement
+  private soundBtn!: HTMLButtonElement
+  on = {
+    start: (_: string) => {}, fly: (_: FlyId) => {}, read: () => {}, sound: () => {}, menu: () => {}, release: () => {},
+    mendDown: (_: 1 | -1) => {}, mendUp: () => {}, feed: (_: number) => {}, preview: (_: string) => {},
+  }
+
+  constructor() {
+    this.root.append(this.menu, this.play, this.card, this.journal)
+    this.coach.setAttribute('role', 'status')
+    this.buildMenu(); this.buildPlay()
+    this.card.hidden = this.journal.hidden = this.play.hidden = true
+    addEventListener('resize', () => this.size()); this.size()
+  }
+  private size() { const d = Math.min(devicePixelRatio, 2); this.cv.width = innerWidth * d; this.cv.height = innerHeight * d; this.c.setTransform(d, 0, 0, d, 0, 0) }
+
+  private buildMenu() {
+    this.menu.innerHTML = `<div class="menu-in"><h1>Dead Drift</h1>
+      <p class="lede">Read the current. Wait for the loop. Mend before the fly drags.</p>
+      <div class="beats" role="radiogroup" aria-label="Choose your water"></div>
+      <button class="go">Wade in</button>
+      <dl class="keys">${TOUCH ? `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt>Hold Mend up or down</dt><dd>flip line against the drag</dd></div>` : `<div><dt>Hold, then release</dt><dd>back cast, forward cast</dd></div><div><dt><kbd>A</kbd> <kbd>D</kbd></dt><dd>mend upstream, downstream</dd></div><div><dt><kbd>W</kbd> <kbd>S</kbd></dt><dd>feed line, strip line</dd></div><div><dt><kbd>V</kbd></dt><dd>read the water</dd></div>`}</dl></div>`
+    const list = this.menu.querySelector('.beats')!
+    for (const b of BEATS) {
+      const o = el('button', 'beat', `<span class="b-name">${b.name}</span><span class="b-time">${b.time}</span><span class="b-blurb">${b.blurb}</span>`)
+      o.setAttribute('role', 'radio'); o.dataset.id = b.id
+      o.onclick = () => { if (this.picked !== b.id) { this.pick(b.id); this.on.preview(b.id) } }
+      list.append(o)
+    }
+    this.menu.querySelector<HTMLButtonElement>('.go')!.onclick = () => this.on.start(this.picked)
+    this.pick(this.picked)
+  }
+  private pick(id: string) { this.picked = id; this.menu.querySelectorAll<HTMLElement>('.beat').forEach((e) => e.setAttribute('aria-checked', String(e.dataset.id === id))) }
+
+  private buildPlay() {
+    const tools = el('nav', 'tools')
+    const b = (t: string, k: string, f: () => void) => { const x = el('button', '', `${t} <kbd>${k}</kbd>`); x.onclick = () => { f(); x.blur() }; tools.append(x); return x }
+    this.readBtn = b('Read water', 'V', () => this.on.read())
+    b('Journal', 'J', () => this.toggleJournal())
+    this.soundBtn = b('Sound', 'M', () => this.on.sound())
+    b('Change water', 'Esc', () => this.on.menu())
+    const box = el('div', 'flybox'), row = el('div', 'flies')
+    FLIES.forEach((f, i) => {
+      const x = el('button', 'fly', `${flyIcon(f)}<span>${f.name}</span><kbd>${i + 1}</kbd>`)
+      x.title = `${f.name} ${f.size}. ${f.note}.`
+      x.onclick = () => { this.on.fly(f.id); x.blur() }
+      this.flyBtns.set(f.id, x); row.append(x)
+    })
+    box.append(this.hatch, row)
+    const touch = el('div', 'touch')
+    for (const [t, d] of [['Mend up', 1], ['Mend down', -1]] as const) {
+      const x = el('button', '', t)
+      x.onpointerdown = (e) => { e.preventDefault(); this.on.mendDown(d) }; x.onpointerup = x.onpointercancel = () => this.on.mendUp()
+      touch.append(x)
+    }
+    for (const [t, d] of [['Feed', 1], ['Strip', -1]] as const) { const x = el('button', '', t); x.onpointerdown = (e) => { e.preventDefault(); this.on.feed(d) }; x.onpointerup = x.onpointercancel = () => this.on.feed(0); touch.append(x) }
+    this.play.append(this.place, tools, this.toast, box, this.coach, touch)
+  }
+
+  showMenu(v: boolean) { this.menu.hidden = !v; this.play.hidden = v; if (v) this.journal.hidden = true }
+  setBeat(b: Beat) { this.pick(b.id); this.place.innerHTML = `<b>${b.name}</b> <span>${b.time}</span>`; this.hatch.textContent = b.hatchNote }
+  setFly(id: FlyId) { this.flyBtns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === id))) }
+  setRead(v: boolean) { this.readBtn.setAttribute('aria-pressed', String(v)) }
+  setSound(muted: boolean) { this.soundBtn.setAttribute('aria-pressed', String(!muted)) }
+  busy(v: boolean) { document.body.classList.toggle('loading', v); this.menu.querySelector<HTMLButtonElement>('.go')!.textContent = v ? 'Walking in…' : 'Wade in' }
+  say(text: string) { const t = TOUCH ? forTouch(text) : text; if (this.coach.textContent !== t) this.coach.textContent = t; this.coach.classList.toggle('on', !!t) }
+  flash(t: string, bad = false) { this.toast.textContent = t; this.toast.className = `toast on${bad ? ' bad' : ''}`; this.toastT = 2.6 }
+  stroke(g: Grade) { this.word({ perfect: 'Perfect', good: 'Good', early: 'Too early', late: 'Too late' }[g], g === 'perfect' ? GOLD : g === 'good' ? CREAM : RED) }
+  word(g: string, col = CREAM) { this.grade = { t: 0, g, col } }
+
+  showCatch(c: Catch, best: boolean) {
+    const s = SPECIES[c.species], f = FLIES.find((x) => x.id === c.fly)!
+    this.card.innerHTML = `<h2>${s.name}</h2><p class="latin">${s.latin}</p>
+      <p class="size"><b>${len(c.inches)}</b><span>${lbs(c.lb)}</span></p>
+      <p class="on">Taken on a ${f.name} ${f.size}${best ? '<br><strong>Your best yet for this species</strong>' : ''}</p><button class="go">Release</button>`
+    this.card.hidden = false
+    this.play.classList.add('quiet')
+    const b = this.card.querySelector('button')!; b.onclick = () => this.on.release()
+  }
+  hideCatch() { this.card.hidden = true; this.play.classList.remove('quiet') }
+
+  catches: Catch[] = []
+  toggleJournal(v = this.journal.hidden) {
+    this.journal.hidden = !v
+    if (!v) return
+    const rows = (Object.keys(SPECIES) as SpeciesId[]).map((id) => {
+      const l = this.catches.filter((c) => c.species === id), b = l.reduce<Catch | null>((a, c) => (!a || c.inches > a.inches ? c : a), null)
+      return `<tr><th scope="row">${SPECIES[id].name}</th><td>${l.length || '–'}</td><td>${b ? len(b.inches) : '–'}</td><td>${b ? lbs(b.lb) : '–'}</td></tr>`
+    }).join('')
+    const last = this.catches.slice(-5).reverse().map((c) => `<li>${len(c.inches)} ${SPECIES[c.species].name.toLowerCase()} <span>${BEATS.find((b) => b.id === c.beat)?.name ?? ''}</span></li>`).join('')
+    this.journal.innerHTML = `<header><h2>Journal</h2><button aria-label="Close journal">Close</button></header>
+      <table><thead><tr><th>Species</th><th>Landed</th><th>Longest</th><th>Weight</th></tr></thead><tbody>${rows}</tbody></table>
+      ${last ? `<h3>Latest</h3><ul>${last}</ul>` : '<p>No fish yet. They will be logged here when you land one.</p>'}`
+    this.journal.querySelector('button')!.onclick = () => this.toggleJournal(false)
+  }
+
+  /** Gauge drawn around the cursor, so your eyes stay on the water. */
+  draw(dt: number, x: number, y: number, r: Ring, marks: { land?: { x: number; y: number; ok: boolean }; fly?: { x: number; y: number; drag: boolean } }) {
+    const { c } = this
+    if (this.toastT > 0 && (this.toastT -= dt) <= 0) this.toast.classList.remove('on')
+    c.clearRect(0, 0, innerWidth, innerHeight)
+    c.lineCap = 'round'; c.textAlign = 'center'
+    c.shadowColor = 'rgba(8,16,14,.75)'; c.shadowBlur = 5
+    const R = 33, A0 = -Math.PI / 2, TAU = Math.PI * 2
+    const arc = (a: number, b: number, col: string, w: number, rad = R) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.arc(x, y, rad, a, b); c.stroke() }
+    const label = (t: string, dy: number, col = CREAM, s = 14, wt = 600) => { c.font = `${wt} ${s}px "National Park Variable", system-ui, sans-serif`; c.fillStyle = col; c.fillText(t, x, y + dy) }
+
+    if (marks.land) {
+      const m = marks.land
+      c.strokeStyle = m.ok ? GOLD : 'rgba(246,239,220,.8)'; c.lineWidth = 2
+      c.beginPath(); c.ellipse(m.x, m.y, 13, 5, 0, 0, TAU); c.stroke()
+      if (!m.ok) { c.setLineDash([2, 7]); c.beginPath(); c.moveTo(m.x, m.y); c.lineTo(x, y); c.stroke(); c.setLineDash([]) }
+    }
+    if (marks.fly) {
+      const m = marks.fly
+      c.fillStyle = m.drag ? RED : CREAM
+      c.beginPath(); c.moveTo(m.x, m.y - 13); c.lineTo(m.x - 5, m.y - 21); c.lineTo(m.x + 5, m.y - 21); c.fill()
+    }
+    if (r.kind === 'cast') {
+      const span = 1.42, f = (v: number) => A0 + (clamp(v / span)) * TAU
+      arc(0, TAU, 'rgba(246,239,220,.22)', 3)
+      arc(f(1 - r.good), f(1 + r.good), 'rgba(246,239,220,.55)', 7)
+      arc(f(1 - r.perfect), f(1 + r.perfect), GOLD, 9)
+      arc(A0, f(Math.min(r.x, span)), CREAM, 3)
+      const a = f(r.x)
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(x + Math.cos(a) * R, y + Math.sin(a) * R, 6.5, 0, TAU); c.fill()
+      label(`${r.out.toFixed(0)} of ${r.need.toFixed(0)} m`, R + 24, r.out >= r.need - 0.4 ? GOLD : CREAM)
+    } else if (r.kind === 'mend') {
+      // power sweeps toward the side the line will be thrown
+      const s = -r.dir, f = (v: number) => A0 + s * v * TAU * 0.8
+      const seg = (a: number, b: number, col: string, w: number) => arc(Math.min(f(a), f(b)), Math.max(f(a), f(b)), col, w)
+      seg(0, 1, 'rgba(246,239,220,.22)', 3)
+      seg(Math.max(0, r.ideal - 0.15), r.ideal + 0.15, TEAL, 9)
+      seg(0, Math.max(0.01, r.power), r.power > r.ideal + 0.18 ? RED : CREAM, 4)
+      const a = f(r.power); c.fillStyle = '#fff'; c.beginPath(); c.arc(x + Math.cos(a) * R, y + Math.sin(a) * R, 6, 0, TAU); c.fill()
+      label(r.dir > 0 ? 'Mend up' : 'Mend down', R + 24)
+    } else if (r.kind === 'drift') {
+      const s = clamp(r.slack / 1.8)
+      arc(0, TAU, 'rgba(246,239,220,.2)', 2.5)
+      if (s > 0.01) arc(A0, A0 + s * TAU, r.drag ? RED : s < 0.2 ? GOLD : CREAM, 3.5)
+      label(r.drag ? 'Dragging' : r.free > 0.8 ? `${r.free.toFixed(1)} s clean` : '', R + 23, r.drag ? RED : CREAM)
+    } else if (r.kind === 'take') {
+      const p = (performance.now() / 260) % 1
+      arc(0, TAU, GOLD, 5); c.globalAlpha = 1 - p; arc(0, TAU, GOLD, 3, R + p * 26); c.globalAlpha = 1
+      label('Set the hook', R + 30, GOLD, 17, 700)
+    } else if (r.kind === 'fight') {
+      const a = Math.PI * 0.75, w = Math.PI * 1.5, k = 1.25
+      arc(a, a + w, 'rgba(246,239,220,.22)', 5, R * k)
+      arc(a + w * r.danger, a + w, 'rgba(255,98,66,.6)', 8, R * k)
+      arc(a, a + w * clamp(r.tension, 0.01, 1), r.tension > r.danger ? RED : r.tension < 0.1 ? GOLD : CREAM, 6, R * k)
+      arc(a, a + w * clamp(r.stamina, 0.01, 1), TEAL, 2.5, R * 0.95)
+      label(r.jump ? 'Let go!' : r.tension > r.danger ? 'Give line' : r.tension < 0.1 ? 'Going slack' : '', R + 26, r.jump || r.tension > r.danger ? RED : GOLD, 16, 700)
+    }
+    if (r.kind === 'none' || r.kind === 'drift') { c.fillStyle = CREAM; c.beginPath(); c.arc(x, y, 2.2, 0, TAU); c.fill() }
+    if (this.grade) {
+      const g = this.grade; g.t += dt
+      c.globalAlpha = clamp(3.2 - g.t * 3); label(g.g, -R - 16 - g.t * 10, g.col, 20, 750); c.globalAlpha = 1
+      if (g.t > 1.1) this.grade = null
+    }
+    c.shadowBlur = 0
+  }
+}

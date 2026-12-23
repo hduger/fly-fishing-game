@@ -2,6 +2,8 @@
 
 A stream fly fishing game for the browser. TypeScript, three.js and Vite, with every texture, fish, tree and sound generated in code.
 
+Play it at https://hduger.github.io/fly-fishing-game/. Every push to `main` is tested, built and published there.
+
 ```bash
 npm install
 npm run dev      # http://localhost:5210

@@ -75,9 +75,9 @@ h1 { font-size: clamp(3.4rem, 8.5vw, 6.4rem); font-weight: 800; line-height: 0.8
 .fly kbd { position: absolute; right: 0.3rem; top: 0.3rem; border: 0; padding: 0; }
 .fly:hover { background: var(--pine-2); }
 .fly[aria-pressed='true'] { background: var(--cream); color: var(--pine); }
-.coach { position: absolute; left: 50%; bottom: 9.6rem; transform: translateX(-50%); width: max-content; max-width: min(34rem, 90vw); text-align: center; text-wrap: balance; font-size: 1.12rem; font-weight: 600; line-height: 1.35; padding: 0.55rem 1rem; border-radius: 6px; background: var(--scrim); opacity: 0; transition: opacity 0.35s; text-shadow: none; }
+.coach { position: absolute; left: 50%; bottom: 11.4rem; transform: translateX(-50%); width: max-content; max-width: min(34rem, 90vw); text-align: center; text-wrap: balance; font-size: 1.12rem; font-weight: 600; line-height: 1.35; padding: 0.55rem 1rem; border-radius: 6px; background: var(--scrim); opacity: 0; transition: opacity 0.35s; text-shadow: none; }
 .coach.on { opacity: 1; }
-@media (min-width: 76rem) { .coach { bottom: 1.6rem; } }
+@media (min-width: 76rem) { .coach { bottom: 1.6rem; left: max(50%, 45rem); } } /* clear of the fly box */
 .toast { position: absolute; left: 50%; top: 14%; transform: translate(-50%, -6px); font-size: clamp(1.5rem, 2.6vw, 2.1rem); font-weight: 750; width: max-content; max-width: 90vw; text-align: center; text-wrap: balance; opacity: 0; transition: opacity 0.3s, transform 0.3s; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 .toast.bad { color: #ffb39e; }

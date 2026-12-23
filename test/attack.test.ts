@@ -62,6 +62,11 @@ describe('when one comes', () => {
     const bears = gaps(5, 200).filter((x) => x.k === 'bear').length
     expect(bears).toBeGreaterThan(70); expect(bears).toBeLessThan(130)
   })
+  it('rarely sends the same one over and over', () => {
+    const g = gaps(9, 400).map((x) => x.k); let run = 1, most = 1, same = 0
+    for (let i = 1; i < g.length; i++) { if (g[i] === g[i - 1]) { same++; run++ } else run = 1; most = Math.max(most, run) }
+    expect(same / g.length).toBeLessThan(0.35); expect(most).toBeLessThan(8)
+  })
   it('waits while you are busy', () => {
     const p = new Prowl(() => 0)
     for (let i = 0; i < 20000; i++) expect(p.update(0.05, false)).toBeNull()

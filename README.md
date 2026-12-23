@@ -48,6 +48,7 @@ Every few minutes, at random, one of them comes for you. You hear brush move and
 
 - The key is different each time. Pressing one of the other three wastes the shot; any other key is ignored.
 - If you miss, you wake up back on the bank. Your journal is never touched.
+- While developing (`npm run dev`), Shift+B sends for a bear and Shift+L for a mountain lion.
 - They leave you alone for the first 80 seconds, while you are fighting or landing a trout, and while the journal is open.
 
 ## Where things live
@@ -58,6 +59,7 @@ Every few minutes, at random, one of them comes for you. You hear brush move and
 - `src/game/wade.ts`: footing, depth, the noise you make, and how far off trout notice you
 - `src/game/attack.ts`: when an animal attacks, the keys and the timing. `ambush.ts` stages it.
 - `src/beasts/`: the bear and the mountain lion, sculpted from soft shapes, with a skeleton and fur
+- `src/ui/throat.ts`: their growls and roars, worked out from how a throat makes sound
 - `src/world/beats.ts`: the three stretches of river (currents, rocks, light, where trout hold)
 - `src/fish/`: trout anatomy, skin painting and behaviour
 - `src/render/`: water shader and image pipeline

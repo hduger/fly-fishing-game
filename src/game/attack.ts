@@ -55,6 +55,7 @@ export class Prowl {
   static readonly SAFE = 80
   static readonly MEAN = 100
   private quiet = 0
+  private last: BeastId | null = null
   constructor(private rand: () => number = Math.random) {}
   /** Start the safe spell again, optionally with some of it already served. */
   reset(served = 0) { this.quiet = served }
@@ -64,6 +65,8 @@ export class Prowl {
     this.quiet += dt
     if (this.quiet < Prowl.SAFE || this.rand() >= dt / Prowl.MEAN) return null
     this.quiet = 0
-    return this.rand() < 0.5 ? 'bear' : 'lion'
+    // leans towards the one you did not meet last time, so you see both
+    const bear = this.last === 'bear' ? 0.25 : this.last === 'lion' ? 0.75 : 0.5
+    return (this.last = this.rand() < bear ? 'bear' : 'lion')
   }
 }

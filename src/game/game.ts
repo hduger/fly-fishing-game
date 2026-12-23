@@ -77,6 +77,7 @@ export class Game {
   private menuT = 0
   private ambush: Ambush
   private prowl = new Prowl()
+  private due: BeastId | null = null
   private fate: Attack | null = null
   private roll = 0
   /** Seconds since you last touched anything, and where the cursor was then. */
@@ -115,7 +116,7 @@ export class Game {
     eye.set(0, EYE_H, this.wader.z)
   }
   begin() { this.bank(); this.reset(); this.prowl.reset(); this.mode = 'ready'; this.casts = this.catches.length ? 9 : 0 }
-  toMenu() { this.ambush.cancel(); this.hud.prompt(null); this.hud.hurt(0, 0, 0); this.roll = 0; this.bank(); this.mode = 'menu'; this.hud.hideCatch(); this.net.visible = false; this.fish = null; this.charge = -1 }
+  toMenu() { this.ambush.cancel(); this.due = null; this.hud.prompt(null); this.hud.hurt(0, 0, 0); this.roll = 0; this.bank(); this.mode = 'menu'; this.hud.hideCatch(); this.net.visible = false; this.fish = null; this.charge = -1 }
 
   private reset() {
     this.mode = 'ready'; this.held = false; this.charge = -1; this.free = 0; this.falses = 0
@@ -393,8 +394,8 @@ export class Game {
   }
 
   // ---------- attacks ----------
-  /** Something comes for you. Called at random while you fish quietly. */
-  startAttack(kind: BeastId) { if (!this.ambush.attack && (this.mode === 'ready' || this.mode === 'drift')) this.ambush.start(kind) }
+  /** Something comes for you. Called at random while you fish quietly; in the middle of a cast it waits for the fly to land. */
+  startAttack(kind: BeastId) { if (!this.ambush.attack && this.mode !== 'menu') this.due = kind }
   /** A key pressed while you are on your back. */
   react(k: string) {
     if (this.mode === 'mauled') { if ((k === ' ' || k === 'enter') && this.landT > 0.6) this.revive() }
@@ -411,6 +412,7 @@ export class Game {
     if (this.held || this.walk.x || this.walk.y || this.feed || this.lastCursor.distanceToSquared(this.cursor) > 1e-6) { this.idle = 0; this.lastCursor.copy(this.cursor) } else this.idle += dt
     const calm = (this.mode === 'ready' || this.mode === 'drift') && this.charge < 0 && this.idle < 25 && !hud.reading && !this.world.trout.some((t) => t.busy)
     if (!ambush.attack) { const k = this.prowl.update(dt, calm); if (k) this.startAttack(k) }
+    if (this.due && (this.mode === 'ready' || this.mode === 'drift') && this.charge < 0) { ambush.start(this.due); this.due = null }
     // hooked up while it was still creeping in: it thinks better of it
     if (ambush.attack?.phase === 'stalk' && (this.mode === 'fight' || this.mode === 'landed' || this.mode === 'menu')) { ambush.cancel(); this.prowl.reset(Prowl.SAFE / 2) }
     this.fate = ambush.attack ?? this.fate

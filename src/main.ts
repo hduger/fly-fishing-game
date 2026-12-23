@@ -83,6 +83,8 @@ function boot() {
     if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return
     const k = e.key.toLowerCase()
     if (game.mode === 'menu') return
+    // while developing, Shift+B and Shift+L send for a bear or a lion
+    if (import.meta.env.DEV && e.shiftKey && (k === 'b' || k === 'l')) { game.startAttack(k === 'b' ? 'bear' : 'lion'); return }
     if (DIR[k]) { down.add(k); steer() }
     if (game.mode === 'attack' || game.mode === 'mauled') { if (k === ' ') e.preventDefault(); if (k === 'escape') hud.on.menu(); else game.react(k); return }
     if (game.mode === 'landed') { if (k === 'enter' || k === ' ') { e.preventDefault(); game.letGo() } return }

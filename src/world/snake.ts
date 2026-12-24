@@ -145,10 +145,14 @@ export const SNAKE: Beat[] = [
   },
   {
     id: 'henrysfork', name: "Henry's Fork of the Snake", time: 'June afternoon', seed: 83,
-    blurb: 'Island Park, Idaho. Wide, clear and slow over weed beds, with the Tetons behind it. Picky rainbows, 660 m to walk.',
+    blurb: 'Island Park, Idaho. Wide, clear and slow over weed beds, with the Tetons behind it. Picky rainbows, moose, and 660 m to walk.',
     halfWidth: 20, baseSpeed: 0.34, depth: 0.95, lanes: henrysFork.stations[4].lanes,
     pools: [{ x: -205, n: 8, r: 6, d: 0.3 }, { x: 40, n: 9, r: 6, d: 0.25 }, { x: 265, n: 5, r: 9, d: 0.4 }],
     rocks: boulders(9, henrysFork, 26, (x) => x < -270 ? 1 : x < -200 ? 0.35 : 0.03), lies: [], reach: henrysFork,
+    moose: [
+      { who: ['cow', 'calf'], x: 2, back: 7, paddles: 0.45 }, { who: ['bull'], x: -52, back: 14, paddles: 0.3 }, { who: ['bull'], x: 26, back: 58, paddles: 0 },
+      { who: ['bull'], x: 128, back: 6, paddles: 0.6 }, { who: ['cow', 'cow'], x: -178, back: 12, paddles: 0.35 }, { who: ['cow', 'calf'], x: 246, back: 9, paddles: 0.4 }, { who: ['bull'], x: -300, back: 10, paddles: 0.4 },
+    ],
     hatch: 'drake', hatchNote: 'Green drakes are popping up between the weed beds.',
     nymph: 'pheasant', nymphNote: 'Slim mayfly nymphs are swimming up out of the weeds.',
     light: {

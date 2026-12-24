@@ -234,6 +234,8 @@ export function buildLongLife(renderer: THREE.WebGLRenderer, river: River) {
   let ax = NaN
   return {
     group,
+    /** Trees out in the open across the river, for animals to walk around. */
+    trunks: trees.filter((t) => { const back = -river.toN(t.x, t.z) - river.halfWidth(t.x); return back > -12 && back < 110 }).map(({ x, z }) => ({ x, z })),
     /** Keeps the scenery around you. Grows one cell at a time while you walk, or all of it at once. */
     follow(x: number, z: number, all = false) {
       if (!(Math.abs(x - ax) < 6)) { ax = x; arrange(x, z) }

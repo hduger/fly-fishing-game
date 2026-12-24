@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { Trout } from '../fish/trout'
 import { Hatch } from '../game/tackle'
+import { buildMoose } from '../beasts/moose'
 import { applyLight } from '../render/env'
 import { LEVELS, type Level } from '../render/scaler'
 import type { Beat } from './beats'
@@ -8,6 +9,7 @@ import { rng } from './noise'
 import { buildPlants } from './plants'
 import { buildLongLand } from './longland'
 import { buildLongLife } from './longlife'
+import { Herd } from './herd'
 import { River, findLies, zc } from './river'
 import { buildRocks } from './rocks'
 import { buildSky, buildTerrain } from './terrain'
@@ -28,6 +30,10 @@ export class World {
   shifted = false
   /** Brings the ground, plants, light and trout along with you. Does nothing on the short rivers. */
   follow: (all?: boolean) => void = () => {}
+  /** Moose across the river, on the rivers that have them. */
+  readonly herd: Herd | null = null
+  /** Lets the moose get on with their day. */
+  graze: (dt: number) => void = () => {}
   private off: (() => void)[] = []
   /** Thins out or fills in the scenery. */
   detail: (l: Level) => void
@@ -54,6 +60,11 @@ export class World {
       walkOn = (x, z, all) => { land.follow(x); life.follow(x, z, all) }
       this.group.add(land.group, life.group)
       scenery = [() => land.dispose(), () => life.dispose()]
+      if (beat.moose) {
+        const herd = (this.herd = new Herd(river, beat.moose, life.trunks)), seen = buildMoose(herd, river)
+        this.graze = (dt) => { herd.update(dt, this.eye); seen.update(dt, this.eye) }
+        this.group.add(seen.group); scenery.push(() => seen.dispose())
+      }
     } else {
       const terrain = buildTerrain(river, this.eye.x, this.eye.z), rocks = buildRocks(river, this.eye), plants = buildPlants(renderer, river, this.eye)
       this.detail = (l) => { terrain.detail(l.ground); rocks.detail(l.ground); plants.detail(l) }

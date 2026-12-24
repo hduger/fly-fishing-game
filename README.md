@@ -8,7 +8,7 @@ Play it at https://hduger.github.io/fly-fishing-game/. Every push to `main` is t
 npm install
 npm run dev      # http://localhost:5210
 npm run build    # static site in dist/
-npm test         # mending, casting rhythm, wading, nymphs, attacks and the long rivers
+npm test         # mending, casting rhythm, wading, nymphs, attacks, moose and the long rivers
 ```
 
 ## How to play
@@ -38,7 +38,7 @@ Wade to get a better angle across the currents. Tap to take short, quiet steps; 
 Two of the rivers are stretches of the Snake in Idaho, each with 660 m of bank to walk. Get to the edge of the water and hold A or D: you speed up on dry ground and in the shallows, and the view turns the way you are going. The name of the water you have reached is at the top left.
 
 - **South Fork, Swan Valley.** Big, pushy water under cottonwoods, mostly cutthroat. Riffles, willow islands, and a deep hole under cliffs at the top end.
-- **Henry's Fork, Island Park.** Wide, clear and slow over weed beds, with the Tetons on the skyline, and mostly large rainbows. You can wade nearly all of it.
+- **Henry's Fork, Island Park.** Wide, clear and slow over weed beds, with the Tetons on the skyline, and mostly large rainbows. You can wade nearly all of it. Moose feed in the meadow and shallows across the river: bulls, cows and a calf or two. Wade over and they will walk off. The journal counts your sightings.
 
 They are drawn from the character of the real places, not surveyed: stretches that are miles apart are a short walk here, and the Tetons are closer.
 
@@ -75,6 +75,7 @@ The game watches its own frame rate and trades detail for speed: resolution firs
 - `src/ui/throat.ts`: their growls and roars, worked out from how a throat makes sound
 - `src/world/beats.ts`: the rivers (currents, rocks, light, where trout hold)
 - `src/world/snake.ts`: the two long rivers, described at points along the walk and blended between them. `longland.ts` builds their ground, and `longlife.ts` grows trees, grass, weed and stones around you as you go.
+- `src/world/herd.ts`: what the moose do all day. `src/beasts/moose.ts` draws them.
 - `src/fish/`: trout anatomy, skin painting and behaviour
 - `src/render/`: water shader and image pipeline
 - `index.html` and `src/ui/opening.ts`: the loading screen

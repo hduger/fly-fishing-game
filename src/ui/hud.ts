@@ -204,6 +204,8 @@ export class Hud {
   }
 
   catches: Catch[] = []
+  /** Moose sightings so far. */
+  moose = 0
   toggleJournal(v = this.journal.hidden) {
     this.journal.hidden = !v
     if (!v) return
@@ -214,7 +216,8 @@ export class Hud {
     const last = this.catches.slice(-5).reverse().map((c) => `<li>${len(c.inches)} ${SPECIES[c.species].name.toLowerCase()} <span>${BEATS.find((b) => b.id === c.beat)?.name ?? ''}</span></li>`).join('')
     this.journal.innerHTML = `<header><h2>Journal</h2><button aria-label="Close journal">Close</button></header>
       <table><thead><tr><th>Species</th><th>Landed</th><th>Longest</th><th>Weight</th></tr></thead><tbody>${rows}</tbody></table>
-      ${last ? `<h3>Latest</h3><ul>${last}</ul>` : '<p>No fish yet. They will be logged here when you land one.</p>'}`
+      ${last ? `<h3>Latest</h3><ul>${last}</ul>` : '<p>No fish yet. They will be logged here when you land one.</p>'}
+      ${this.moose ? `<h3>Moose sightings</h3><p>${this.moose} on the Henry’s Fork</p>` : ''}`
     this.journal.querySelector('button')!.onclick = () => this.toggleJournal(false)
   }
 

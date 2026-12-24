@@ -15,7 +15,7 @@ import { FlyLine, N, gradeStroke, loopTime, type Grade } from './line'
 import { LineRibbon, type Particles, Rod, Tippet, buildFly, buildIndicator } from './tackle'
 
 type Mode = 'menu' | 'ready' | 'back' | 'fwd' | 'fall' | 'drift' | 'fight' | 'landed' | 'attack' | 'mauled'
-const SAVE = 'dead-drift'
+const SAVE = 'dead-drift', MOOSE = 'dead-drift-moose'
 const deg = THREE.MathUtils.degToRad
 
 export class Game {
@@ -77,6 +77,11 @@ export class Game {
   private where = ''
   private spot = new THREE.Vector2()
   private wake = 0
+  /** Parties of moose already pointed out, how long you have had the next in view, and time to their next ripple. */
+  private spotted = new Set<number>()
+  private spyT = 0
+  private stir = 0
+  private look = new THREE.Vector3()
   private menuT = 0
   private ambush: Ambush
   private prowl = new Prowl()
@@ -95,6 +100,7 @@ export class Game {
     this.group.add(this.ambush.group)
     try { this.catches = JSON.parse(localStorage.getItem(SAVE) ?? '[]') } catch { this.catches = [] }
     hud.catches = this.catches
+    try { hud.moose = Number(localStorage.getItem(MOOSE)) || 0 } catch { /* private window */ }
     hud.setFly(this.flyId); hud.setDepth(this.rig.tether)
   }
   private get nymph() { return isNymph(this.flyId) }
@@ -102,7 +108,7 @@ export class Game {
   private get stowed() { return this.mode === 'landed' || this.mode === 'attack' || this.mode === 'mauled' }
 
   enter(world: World) {
-    this.world = world; this.where = ''
+    this.world = world; this.where = ''; this.spotted.clear(); this.spyT = 0
     this.fish = null
     this.net.visible = false
     this.hud.hideCatch(); this.ambush.enter(world)
@@ -451,6 +457,7 @@ export class Game {
     if (this.mode !== 'menu' && !this.stowed) this.updateWade(dt)
     this.updateCamera(dt, eye)
     this.ambush.hold(cam)
+    this.updateMoose(dt)
     if (this.mode !== 'menu' && !this.stowed) this.updateAim(dt, river, eye)
 
     // --- rod ---
@@ -617,6 +624,35 @@ export class Game {
       t.spook((0.2 + 0.9 * (1 - d / R)) * dt)
       if (t.gone) { this.hud.flash(w.noise > 0.35 ? 'It felt you coming' : 'It saw you', true); this.water.ring(t.pos.x, t.pos.z, 0.3, 0.9); this.snd.dimple() }
     }
+  }
+
+  /** Moose across the river: ripples round their legs, and a word when you spot some. */
+  private updateMoose(dt: number) {
+    const { herd, eye } = this.world
+    this.world.graze(dt)
+    if (!herd) return
+    this.stir -= dt
+    const splash = this.stir <= 0
+    if (splash) this.stir = 0.55
+    let spied = -1
+    for (const m of herd.moose) {
+      const d = Math.hypot(m.x - eye.x, m.z - eye.z)
+      if (d > 85) continue
+      if (splash && m.wet > 0.12) {
+        const at = m.down > 0.8 ? 1 : 0.3 // round its muzzle while it pulls up weed
+        if (m.speed > 0.3 || at === 1) this.water.ring(m.x + Math.cos(m.yaw) * at, m.z - Math.sin(m.yaw) * at, m.speed > 0.3 ? 0.4 : 0.2, 0.7)
+        if (m.speed > 2) this.parts.splash(m.x, 0, m.z, 6, 1.6)
+      }
+      if (this.spotted.has(m.party)) continue
+      this.look.set(m.x, 1.2, m.z).project(this.cam)
+      if (this.look.z < 1 && Math.abs(this.look.x) < 0.8 && Math.abs(this.look.y) < 0.9) spied = m.party
+    }
+    const calm = (this.mode === 'ready' || this.mode === 'drift') && !this.ambush.attack && !this.world.trout.some((t) => t.busy)
+    this.spyT = spied >= 0 && calm ? this.spyT + dt : 0
+    if (this.spyT < 1.2) return
+    this.spyT = 0; this.spotted.add(spied); this.hud.moose++
+    this.hud.flash(`${herd.name(spied)}, across the river`)
+    try { localStorage.setItem(MOOSE, String(this.hud.moose)) } catch { /* private window */ }
   }
 
   /** On a river you can walk: bring the scenery along, look where you are going, and say where that is. */

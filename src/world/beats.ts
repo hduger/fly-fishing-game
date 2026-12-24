@@ -1,5 +1,6 @@
 import type { SpeciesId } from '../fish/species'
 import type { FlyId } from '../game/flies'
+import type { Party } from './herd'
 import { SNAKE, type Reach } from './snake'
 
 /** A lane of current: n is metres from the river centreline (positive = your bank). */
@@ -25,6 +26,8 @@ export interface Beat {
   lies: LieSpec[]
   /** Set on rivers long enough to walk. Trout lies are then worked out from the currents (`findLies`). */
   reach?: Reach
+  /** Moose that live across the river. */
+  moose?: Party[]
   hatch: FlyId
   hatchNote: string
   /** What they are eating under the surface. */

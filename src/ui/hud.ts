@@ -1,6 +1,6 @@
 import type { Grade } from '../game/line'
 import { BEATS, type Beat } from '../world/beats'
-import { DRY, FLIES, NYMPHS, isNymph, type FlyId, type FlySpec } from '../game/flies'
+import { DRY, FLIES, NYMPHS, isMayfly, isNymph, type FlyId, type FlySpec } from '../game/flies'
 import { SPECIES, type SpeciesId } from '../fish/species'
 import { clamp } from '../world/noise'
 import { BEASTS, KEYS, type Attack } from '../game/attack'
@@ -29,7 +29,7 @@ function flyIcon(f: FlySpec) {
       <g stroke="${hex(f.hackle)}" stroke-width="1.3" stroke-linecap="round"><path d="M29 17 l-3 7 M25 17 l-3 7 M21 17 l-3 6"/>${grub ? '' : '<path d="M12 15 L3 12 M12 15 L3 18"/>'}</g>
       <g fill="${hex(f.body)}">${s}</g>${grub ? '' : `<path d="M31 12 q-5-3-9 1 l9 2z" fill="${hex(f.wing)}"/>`}<circle cx="34" cy="15" r="4" fill="#d9a441"/></svg>`
   }
-  const up = f.id === 'adams' || f.id === 'olive'
+  const up = isMayfly(f.id)
   let h = ''
   for (let i = -5; i <= 5; i++) h += up ? `<path d="M29 15 L${29 + i * 2.5} ${13 + Math.abs(i) * 0.4}"/>` : `<path d="M30 16 L${30 + i * 0.7} ${i % 2 ? 6 : 26}"/>`
   return `<svg viewBox="0 0 44 32" aria-hidden="true"><path d="M12 17 H33 M12 17 q-3 9 5 9 q5 0 4-5" fill="none" stroke="#c9c5ba" stroke-width="1.6" stroke-linecap="round"/>
@@ -45,7 +45,7 @@ const TOUCH = matchMedia('(pointer: coarse)').matches
 const forTouch = (t: string) => t
   .replace('Hold A to', 'Hold Mend up to').replace('Hold D to', 'Hold Mend down to')
   .replace('Hold W to feed line, hold the mouse to cast again, or press R to reel in and wade', 'Hold Feed for more line, press the water to cast again, or reel in and wade')
-  .replace('wade closer with W A S D', 'wade closer with the buttons')
+  .replace('wade closer with W A S D', 'wade closer with the buttons').replace('Hold A or D to walk', 'Hold Upstream or Downstream to walk')
   .replace('press Q to fish shallower', 'fish shallower with the minus button').replace('Press E to fish deeper', 'Tap plus to fish deeper').replace('Click to pop', 'Tap to pop')
   .replace('Hold the mouse', 'Press and hold').replace('Click now', 'Tap now')
 
@@ -63,6 +63,7 @@ export class Hud {
   private danger = el('section', 'danger')
   private flyBtns = new Map<FlyId, HTMLButtonElement>()
   private place = el('div', 'place')
+  private spot = el('em')
   private hatch = el('p', 'hatch')
   private rigBtns: HTMLButtonElement[] = []
   private depth = el('output')
@@ -148,7 +149,9 @@ export class Hud {
   /** Says so in the menu when the browser is drawing without a graphics chip, since the player can fix that. */
   noChip(v: boolean) { this.menu.querySelector<HTMLElement>('.slow')!.hidden = !v }
   showMenu(v: boolean) { this.menu.hidden = !v; this.play.hidden = v; if (v) this.journal.hidden = true }
-  setBeat(b: Beat) { this.pick(b.id); this.place.innerHTML = `<b>${b.name}</b> <span>${b.time}</span>`; this.beat = b; this.note() }
+  setBeat(b: Beat) { this.pick(b.id); this.place.innerHTML = `<b>${b.name}</b> <span>${b.time}</span>`; this.spot.textContent = ''; this.place.append(this.spot); this.beat = b; this.note() }
+  /** Which stretch of a long river you are on. */
+  where(t: string) { this.spot.textContent = t }
   private note() { this.hatch.textContent = this.play.dataset.rig === 'nymph' ? this.beat.nymphNote : this.beat.hatchNote }
   setFly(id: FlyId) {
     const nymph = isNymph(id)

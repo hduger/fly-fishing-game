@@ -1,4 +1,4 @@
-export type FlyId = 'adams' | 'olive' | 'caddis' | 'hopper' | 'hares' | 'pheasant' | 'larva' | 'stonefly'
+export type FlyId = 'adams' | 'olive' | 'caddis' | 'hopper' | 'mahogany' | 'drake' | 'hares' | 'pheasant' | 'larva' | 'stonefly'
 
 export interface FlySpec {
   id: FlyId
@@ -18,6 +18,8 @@ export const FLIES: FlySpec[] = [
   { id: 'olive', name: 'Blue-Winged Olive', size: '#18', note: 'Small, for cool mornings', body: 0x6d7a3a, hackle: 0x8a8f94, wing: 0xaab4bd, scale: 0.85 },
   { id: 'caddis', name: 'Elk Hair Caddis', size: '#16', note: 'Evening staple', body: 0x8a6a3c, hackle: 0x9b6433, wing: 0xd8b880, scale: 1 },
   { id: 'hopper', name: 'Foam Hopper', size: '#8', note: 'A big meal by the bank', body: 0xc9a43a, hackle: 0x5b3a1e, wing: 0xc27a3a, scale: 1.55 },
+  { id: 'mahogany', name: 'Mahogany Dun', size: '#16', note: 'Fall mayfly, for slow seams', body: 0x5a2c1c, hackle: 0x6e4a34, wing: 0x8d98a2, scale: 0.95 },
+  { id: 'drake', name: 'Green Drake', size: '#10', note: 'The big mayfly of early summer', body: 0x7d8a2e, hackle: 0x4c4a26, wing: 0x59626a, scale: 1.35 },
   { id: 'hares', name: "Hare's Ear", size: '#14', note: 'Looks like most things on the bottom', body: 0x8b7350, hackle: 0x5a4630, wing: 0x3d3226, scale: 1.05, sink: 0.36 },
   { id: 'pheasant', name: 'Pheasant Tail', size: '#16', note: 'A slim mayfly nymph. Light, so give it time', body: 0x6a3a1e, hackle: 0x8a5a34, wing: 0x2c211a, scale: 0.9, sink: 0.31 },
   { id: 'larva', name: 'Caddis Larva', size: '#14', note: 'Green grub that lives under the stones', body: 0x6f8a3a, hackle: 0x3a2c1c, wing: 0x2a2018, scale: 1.05, sink: 0.4 },
@@ -26,6 +28,8 @@ export const FLIES: FlySpec[] = [
 
 export const flySpec = (id: FlyId) => FLIES.find((f) => f.id === id)!
 export const isNymph = (id: FlyId) => flySpec(id).sink !== undefined
+/** Tied like a mayfly: an upright wing, and hackle that lies flat. */
+export const isMayfly = (id: FlyId) => id === 'adams' || id === 'olive' || id === 'mahogany' || id === 'drake'
 /** The two boxes, in key order. */
 export const DRY = FLIES.filter((f) => f.sink === undefined), NYMPHS = FLIES.filter((f) => f.sink !== undefined)
 

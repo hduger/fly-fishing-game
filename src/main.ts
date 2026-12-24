@@ -4,25 +4,46 @@ import { Game } from './game/game'
 import { Particles } from './game/tackle'
 import { bakeTextures } from './render/bake'
 import { U } from './render/env'
+import { loadPhotos, photos } from './render/photos'
 import { Pipeline } from './render/pipeline'
 import { LEVELS, Scaler } from './render/scaler'
 import { Water } from './render/water'
 import { Sound } from './ui/audio'
 import { Hud } from './ui/hud'
+import { opening } from './ui/opening'
 import { BEATS } from './world/beats'
 import { World } from './world/scene'
 
 const canvas = document.getElementById('view') as HTMLCanvasElement
 const hud = new Hud()
 
-function boot() {
+async function boot() {
   let renderer: THREE.WebGLRenderer
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }) }
-  catch { document.body.classList.add('loading'); hud.root.innerHTML = '<section class="menu"><div class="menu-in"><h1>Dead Drift</h1><p class="lede">This game needs WebGL 2, and your browser has it turned off or does not support it. Turn on hardware acceleration in your browser settings, then reload.</p></div></section>'; return }
+  catch { document.getElementById('opening')?.remove(); document.body.classList.add('loading'); hud.root.innerHTML = '<section class="menu"><div class="menu-in"><h1>Dead Drift</h1><p class="lede">This game needs WebGL 2, and your browser has it turned off or does not support it. Turn on hardware acceleration in your browser settings, then reload.</p></div></section>'; return }
   renderer.autoClear = false
   renderer.shadowMap.enabled = true
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.type = THREE.PCFShadowMap
+
+  // sharp enough, without asking a small graphics chip to fill a 4K screen
+  const best = Math.min(devicePixelRatio || 1, 1.5, Math.max(0.6, Math.sqrt(3.2e6 / (innerWidth * innerHeight))))
+  const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info')
+  const chip = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+  /** The browser is drawing on the processor: hardware acceleration is off or missing. */
+  const software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(chip)
+  let kept = NaN
+  try { kept = Number(localStorage.getItem('dead-drift-rung') ?? NaN) } catch { /* private window */ }
+  const res = new Scaler(best, software ? 99 : Number.isInteger(kept) ? kept : undefined)
+  hud.noChip(software)
+  /** The photographed stone: fetched while everything else is being built, if this computer is up to using it. */
+  let stones = 0
+  const getStones = () => loadPhotos(renderer, () => { U.uPhoto.value = LEVELS[res.level].photo ? 1 : 0; res.settle() }, (s) => { stones = s; if (waiting) void opening.step(0.6 + 0.15 * s) })
+  let waiting = false
+  const wanted = LEVELS[res.level].photo && !software
+  if (wanted) void getStones()
+  const drag = software ? 7 : 1 // everything takes about this much longer without a graphics chip
+  await opening.step(0.38, 'Tying on a fly', 1.3 * drag)
 
   const scene = new THREE.Scene(), overlay = new THREE.Scene()
   const cam = new THREE.PerspectiveCamera(54, 1, 0.12, 5000)
@@ -36,16 +57,6 @@ function boot() {
   const game = new Game(cam, water, parts, hud, snd)
   scene.add(game.group)
 
-  // sharp enough, without asking a small graphics chip to fill a 4K screen
-  const best = Math.min(devicePixelRatio || 1, 1.5, Math.max(0.6, Math.sqrt(3.2e6 / (innerWidth * innerHeight))))
-  const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info')
-  const chip = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
-  /** The browser is drawing on the processor: hardware acceleration is off or missing. */
-  const software = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(chip)
-  let kept = NaN
-  try { kept = Number(localStorage.getItem('dead-drift-rung') ?? NaN) } catch { /* private window */ }
-  const res = new Scaler(best, software ? 99 : Number.isInteger(kept) ? kept : undefined)
-  hud.noChip(software)
   let world: World | null = null
   const load = (id: string) => {
     const beat = BEATS.find((b) => b.id === id)!
@@ -60,18 +71,22 @@ function boot() {
     dress()
     res.settle() // building the scene is not a slow frame
   }
+  const bake = () => {
+    if (!world) return
+    // shadows of the full scenery, without anything that moves
+    world.detail(LEVELS[LEVELS.length - 1])
+    const out = [game.group, ...world.trout.map((t) => t.model.root)], was = out.map((o) => o.visible)
+    out.forEach((o) => { o.visible = false }); cam.updateMatrixWorld(); pipe.bakeShadows(scene, cam); out.forEach((o, i) => { o.visible = was[i] })
+  }
   /** Puts the present level of detail to work. */
   const dress = () => {
     const l = LEVELS[res.level]
     if (!world) return
     game.coat(l.fur); U.uLite.value = res.level ? 0 : 1
-    if (!l.shadow) {
-      // shadows of the full scenery, without anything that moves
-      world.detail(LEVELS[LEVELS.length - 1])
-      const out = [game.group, ...world.trout.map((t) => t.model.root)], was = out.map((o) => o.visible)
-      out.forEach((o) => { o.visible = false }); cam.updateMatrixWorld(); pipe.bakeShadows(scene, cam); out.forEach((o, i) => { o.visible = was[i] })
-    }
+    if (!l.shadow) bake()
     world.detail(l); pipe.setLevel(l)
+    U.uPhoto.value = l.photo && photos ? 1 : 0
+    if (l.photo && !software) void getStones()
   }
   /** Let the "walking in" state paint before the build blocks the thread. */
   const loadSoon = (id: string, then?: () => void) => {
@@ -124,7 +139,7 @@ function boot() {
     else if (k === 't') game.swapRig()
     else if (k === 'q') game.setDepth(-1)
     else if (k === 'e') game.setDepth(1)
-    else if (/^[1-4]$/.test(k)) game.pick(+k - 1)
+    else if (/^[1-6]$/.test(k)) game.pick(+k - 1)
   })
   addEventListener('keyup', (e) => {
     const k = e.key.toLowerCase()
@@ -145,6 +160,8 @@ function boot() {
   }
   hud.setSound(false)
 
+  hud.root.inert = true // nothing to press until the river is there
+  await opening.step(0.58, 'Filling the river', 1.2 * drag)
   load(BEATS[0].id)
   hud.showMenu(true)
 
@@ -152,8 +169,17 @@ function boot() {
   const draw = () => {
     const quick = game.mode === 'attack'
     if (pipe.quick && !quick && !LEVELS[res.level].shadow) dress() // the animal's shadow should not stay behind
+    if (world?.shifted) { world.shifted = false; if (!LEVELS[res.level].shadow) { bake(); world.detail(LEVELS[res.level]) } }
     pipe.quick = quick; pipe.render(scene, overlay, cam)
   }
+  if (wanted && stones < 1) {
+    waiting = true
+    await opening.step(0.6 + 0.15 * stones, 'Setting the stones')
+    await opening.upTo(6000, getStones())
+    waiting = false
+  }
+  await opening.step(0.97, software ? 'Letting the mist in. This can take half a minute on this computer.' : 'Letting the mist in', 3 * drag)
+  step(1 / 60); draw() // the first picture takes longest, so take it behind the curtain
   let last = performance.now()
   const frame = (now: number) => {
     requestAnimationFrame(frame)
@@ -171,8 +197,11 @@ function boot() {
     draw()
   }
   requestAnimationFrame(frame)
+  res.settle()
+  hud.root.inert = false
+  void opening.done()
 
   // dev-only handle for stepping the game without waiting on real time
   if (import.meta.env.DEV) Object.assign(window, { dd: { U, hold: false, game, step, pipe, load, renderer, cam, scene, water, hud, THREE, res, resize, dress, get scale() { return res.scale }, get ms() { return res.ms }, draw } })
 }
-boot()
+boot().catch((e) => { console.error(e); opening.fail('Something went wrong while opening the river. Reload the page to try again.') })

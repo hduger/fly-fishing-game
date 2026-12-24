@@ -17,7 +17,7 @@ function canvasTex(w: number, h: number, draw: (c: Ctx) => void) {
 }
 
 /** A flat conifer spray: twig, side twigs, needles. */
-function firTexture() {
+export function firTexture() {
   const r = rng(5)
   return canvasTex(512, 256, (c) => {
     c.clearRect(0, 0, 512, 256)
@@ -48,7 +48,7 @@ function firTexture() {
   })
 }
 
-function leafTexture() {
+export function leafTexture() {
   const r = rng(9)
   return canvasTex(256, 256, (c) => {
     c.clearRect(0, 0, 256, 256)
@@ -66,10 +66,10 @@ function leafTexture() {
   })
 }
 
-function barkTexture(white: boolean) {
+export function barkTexture(white: boolean, base = '#4d3d30') {
   const r = rng(white ? 3 : 4)
   return canvasTex(128, 256, (c) => {
-    c.fillStyle = white ? '#d9d5c6' : '#4d3d30'; c.fillRect(0, 0, 128, 256)
+    c.fillStyle = white ? '#d9d5c6' : base; c.fillRect(0, 0, 128, 256)
     for (let i = 0; i < (white ? 46 : 260); i++) {
       const x = r() * 128, y = r() * 256
       if (white) { c.fillStyle = `rgba(40,36,32,${0.3 + r() * 0.5})`; c.beginPath(); c.ellipse(x, y, 4 + r() * 16, 1 + r() * 3, 0, 0, 7); c.fill() }
@@ -106,12 +106,13 @@ function shade(g: THREE.BufferGeometry, f: (p: THREE.Vector3) => number) {
   for (let i = 0; i < p.count; i++) { const a = f(v.fromBufferAttribute(p, i)); c.setXYZ(i, c.getX(i) * a, c.getY(i) * a, c.getZ(i) * a) }
 }
 
-interface TreeGeo { leaf: THREE.BufferGeometry; trunk: THREE.BufferGeometry; h: number; w: number; broad: boolean }
+export interface TreeGeo { leaf: THREE.BufferGeometry; trunk: THREE.BufferGeometry; h: number; w: number; broad: boolean; white?: boolean }
 
-function conifer(seed: number, h: number, spread: number): TreeGeo {
+/** `bare` is how far up the trunk the branches start. */
+export function conifer(seed: number, h: number, spread: number, bare = 0.1): TreeGeo {
   const r = rng(seed), parts: THREE.BufferGeometry[] = []
   const m = new THREE.Matrix4(), e = new THREE.Euler(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1)
-  for (let y = h * 0.1; y < h * 0.985;) {
+  for (let y = h * bare; y < h * 0.985;) {
     const t = y / h
     const len = spread * (Math.pow(1 - t, 0.82) * 0.94 + 0.05) * (0.72 + r() * 0.42)
     const cnt = t > 0.9 ? 4 : 6 + Math.floor(r() * 2), a0 = r() * 6.283
@@ -138,7 +139,7 @@ function conifer(seed: number, h: number, spread: number): TreeGeo {
   return { leaf, trunk, h, w: spread * 2.15, broad: false }
 }
 
-function broadleaf(seed: number, h: number, spread: number, n: number): TreeGeo {
+export function broadleaf(seed: number, h: number, spread: number, n: number): TreeGeo {
   const r = rng(seed), parts: THREE.BufferGeometry[] = [], limbs: THREE.BufferGeometry[] = []
   const blobs: [THREE.Vector3, number][] = []
   const lean = (r() - 0.5) * 0.6
@@ -174,7 +175,7 @@ function broadleaf(seed: number, h: number, spread: number, n: number): TreeGeo 
   const leaf = mergeGeometries(parts), mid = new THREE.Vector3(lean * 0.4, h * 0.62, 0)
   setNormals(leaf, (p) => p.clone().sub(mid).add(new THREE.Vector3(0, h * 0.14, 0)))
   shade(leaf, (p) => 0.42 + 0.72 * smooth(0, spread * 0.95, p.clone().sub(mid).multiply(new THREE.Vector3(1, 0.45, 1)).length()))
-  return { leaf, trunk: mergeGeometries(limbs), h, w: spread * 2.5, broad: true }
+  return { leaf, trunk: mergeGeometries(limbs), h, w: spread * 2.5, broad: true, white: true }
 }
 
 const LEAF_VERT = /* glsl */ `
@@ -189,6 +190,105 @@ const LEAF_LIGHT = (k: number) => /* glsl */ `{
   outgoingLight+=diffuseColor.rgb*uSunCol*(pow(max(dot(vd,uSunDir),0.),2.5)*${k.toFixed(2)}+.1);
 }`
 
+type Tex = THREE.Texture
+export function treeMaterials(vars: TreeGeo[], fir: Tex, lf: Tex, bark: Tex, white: Tex) {
+  return vars.map((v) => {
+    const leaf = patch(new THREE.MeshStandardMaterial({ map: v.broad ? lf : fir, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true }), {
+      key: 'leaf' + v.broad, vert: LEAF_VERT, normal: 'normal=normalize(vNormal);', light: LEAF_LIGHT(v.broad ? 1.7 : 0.7),
+    })
+    const trunk = patch(new THREE.MeshStandardMaterial({ map: v.white ? white : bark, roughness: 1 }), { key: 'bark' })
+    return { leaf, trunk }
+  })
+}
+
+/** Photographs each kind of tree once, for drawing the distant ones as flat cards that face you. */
+export function treeCards(renderer: THREE.WebGLRenderer, vars: TreeGeo[], fir: Tex, lf: Tex, bark: Tex, white: Tex) {
+  const CELL = 384, rt = new THREE.WebGLRenderTarget(CELL * vars.length, CELL * 2, {
+    type: THREE.HalfFloatType, samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4,
+  })
+  const bs = new THREE.Scene()
+  renderer.setRenderTarget(rt)
+  const old = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha()
+  renderer.setClearColor(0x000000, 0); renderer.clear()
+  vars.forEach((v, i) => {
+    bs.clear()
+    const map = (t: THREE.Texture) => new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.4, side: THREE.DoubleSide, vertexColors: true })
+    const tg = v.trunk.clone(); setColor(tg, () => [0.42, 0.52, 0.7])
+    bs.add(new THREE.Mesh(v.leaf, map(v.broad ? lf : fir)), new THREE.Mesh(tg, map(v.white ? white : bark)))
+    const cam = new THREE.OrthographicCamera(-v.w / 2, v.w / 2, v.h * 1.03, 0, -50, 50)
+    rt.viewport.set(i * CELL, 0, CELL, CELL * 2); rt.scissor.copy(rt.viewport); rt.scissorTest = true
+    renderer.setRenderTarget(rt)
+    renderer.render(bs, cam)
+    tg.dispose(); bs.traverse((o) => { if (o instanceof THREE.Mesh) (o.material as THREE.Material).dispose() })
+  })
+  renderer.setRenderTarget(null)
+  renderer.setClearColor(old, oa)
+  const uModel = { value: 99 }
+  const material = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, uniforms: { ...U, tA: { value: rt.texture }, uModel },
+    vertexShader: /* glsl */ `attribute vec4 ip,iq; attribute vec3 ic; attribute float id; uniform float uModel; varying vec2 vUv,vQ; varying vec3 vW,vC,vR; varying float vB; uniform vec3 uEye; uniform float uTime;
+      void main(){ vec3 f=uEye-ip.xyz; f.y=0.; f=normalize(f); vec3 r=vec3(f.z,0.,-f.x);
+        vec3 w=ip.xyz+r*position.x*iq.x+vec3(0.,position.y*iq.y,0.); w+=r*sin(uTime*1.2+ip.x)*.02*position.y*position.y*iq.y*.12;
+        vW=w; vQ=vec2(position.x*2.,position.y); vR=r; vC=ic; vB=iq.w; vUv=vec2((ip.w+.5+position.x*iq.z*.985)/${vars.length}.,position.y);
+        gl_Position=id<uModel?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(w,1.); }`,
+    fragmentShader: /* glsl */ `varying vec2 vUv,vQ; varying vec3 vW,vC,vR; varying float vB; uniform sampler2D tA; ${ENV_GLSL}
+      void main(){ vec4 t=texture2D(tA,vUv,-.6);
+        // small mips average the gaps in, so far trees would thin out to nothing without a boost
+        vec2 px=vec2(${(CELL * vars.length).toFixed(1)},${(CELL * 2).toFixed(1)}); vec2 gx=dFdx(vUv)*px,gy=dFdy(vUv)*px; float lod=max(0.,.5*log2(max(dot(gx,gx),dot(gy,gy))));
+        if(t.a*(1.+lod*.55)<.38) discard;
+        vec3 a=t.rgb/max(t.a,.08); a=mix(a*vec3(1.5,1.2,.9),a*vC,max(1.-vB,smoothstep(-.03,.02,a.r-a.b))); vec3 V=normalize(cameraPosition-vW);
+        vec3 N=normalize(vR*vQ.x*1.1+V*.62+vec3(0.,.42,0.));
+        float ao=mix(.45,1.,smoothstep(0.,.6,vQ.y));
+        float df=max(dot(N,uSunDir)*.82+.18,0.);
+        float tr=pow(max(dot(-V,uSunDir),0.),2.5)*mix(.55,1.5,vB);
+        vec3 c=a*(uAmb*(.55+.45*N.y)*ao+uSunCol*(df*.95+tr*.8)*ao);
+        gl_FragColor=vec4(aerial(c,vW),1.); }`,
+  })
+  return { rt, material, uModel }
+}
+
+/** Willow and brush. */
+export function bushKit(r: () => number, lf: Tex) {
+  const bushParts: THREE.BufferGeometry[] = []
+  for (let i = 0; i < 90; i++) {
+    const s = 0.34 + r() * 0.3, g = new THREE.PlaneGeometry(s, s * 1.2), a = r() * 6.283, q2 = Math.sqrt(r()) * 0.75, y = 0.12 + r() * 1.05 * (1 - q2 * 0.5)
+    g.rotateX((r() - 0.5) * 1.2); g.rotateY(r() * 6.283); g.translate(Math.cos(a) * q2, y, Math.sin(a) * q2)
+    bushParts.push(g)
+  }
+  const bush = mergeGeometries(bushParts)
+  setNormals(bush, (p) => new THREE.Vector3(p.x, p.y * 0.7 + 0.1, p.z))
+  setColor(bush, (p) => { const a = 0.32 + 0.7 * Math.min(1, p.y); return [a, a, a] })
+  const bushM = patch(new THREE.MeshStandardMaterial({ map: lf, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.9, vertexColors: true }), {
+    key: 'bush', vert: LEAF_VERT, normal: 'normal=normalize(vNormal);', light: LEAF_LIGHT(1.1),
+  })
+  return { bush, bushM }
+}
+
+/** One tuft of grass. */
+export function grassKit(r: () => number) {
+  const blades: number[] = [], bcol: number[] = [], bn: number[] = []
+  for (let i = 0; i < 9; i++) {
+    const a = r() * 6.283, d = r() * 0.14, h = 0.34 + r() * 0.42, l = (r() - 0.3) * 0.42, wd = 0.007 + r() * 0.006
+    const bx = Math.cos(a) * d, bz = Math.sin(a) * d, dx = Math.cos(a) * l, dz = Math.sin(a) * l, sx = -Math.sin(a) * wd, sz = Math.cos(a) * wd
+    const P = [0, 0.5, 1].map((t) => [bx + dx * t * t, h * (t - 0.12 * t * t), bz + dz * t * t, wd ? 1 - t : 0])
+    const tri = (p: number[][]) => p.forEach((v) => { blades.push(v[0], v[1], v[2]); const c = 0.4 + 0.75 * (v[1] / h); bcol.push(c, c, c); bn.push(v[0] * 1.5, 1, v[2] * 1.5) })
+    const L = (j: number) => [P[j][0] - sx * P[j][3], P[j][1], P[j][2] - sz * P[j][3]], Rr = (j: number) => [P[j][0] + sx * P[j][3], P[j][1], P[j][2] + sz * P[j][3]]
+    tri([L(0), Rr(0), L(1)]); tri([Rr(0), Rr(1), L(1)]); tri([L(1), Rr(1), P[2]])
+  }
+  const gg = new THREE.BufferGeometry()
+  gg.setAttribute('position', new THREE.Float32BufferAttribute(blades, 3))
+  gg.setAttribute('color', new THREE.Float32BufferAttribute(bcol, 3))
+  gg.setAttribute('normal', new THREE.Float32BufferAttribute(bn, 3))
+  const gm = patch(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, vertexColors: true }), {
+    key: 'grass',
+    vert: /* glsl */ `vec3 iw=instanceMatrix[3].xyz; float gust=texture2D(tNoise,iw.xz*.02-vec2(uTime*.05,uTime*.02)).r;
+      transformed.x+=position.y*position.y*(.12+gust*.55+.07*sin(uTime*4.+iw.x*3.)); transformed.z+=position.y*position.y*.1*sin(uTime*2.3+iw.z*2.);`,
+    vertPars: 'uniform sampler2D tNoise;',
+    normal: 'normal=normalize(vNormal);', light: LEAF_LIGHT(1.3),
+  })
+  return { gg, gm }
+}
+
 export interface Plants { group: THREE.Group; detail(l: Level): void; dispose(): void }
 
 export function buildPlants(renderer: THREE.WebGLRenderer, river: River, eye: THREE.Vector3): Plants {
@@ -201,13 +301,7 @@ export function buildPlants(renderer: THREE.WebGLRenderer, river: River, eye: TH
     conifer(1, 15, 2.5), conifer(2, 18, 2.7), conifer(3, 12, 2.7),
     broadleaf(4, 11, 2.3, 640), broadleaf(5, 9, 2.7, 640),
   ]
-  const mats = vars.map((v) => {
-    const leaf = patch(new THREE.MeshStandardMaterial({ map: v.broad ? lf : fir, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.85, vertexColors: true }), {
-      key: 'leaf' + v.broad, vert: LEAF_VERT, normal: 'normal=normalize(vNormal);', light: LEAF_LIGHT(v.broad ? 1.7 : 0.7),
-    })
-    const trunk = patch(new THREE.MeshStandardMaterial({ map: v.broad ? white : bark, roughness: 1 }), { key: 'bark' })
-    return { leaf, trunk }
-  })
+  const mats = treeMaterials(vars, fir, lf, bark, white)
   // autumn: each broadleaf tree gets its own point between green-gold, gold and rust
   const tintOf = (broad: boolean) => {
     const c = new THREE.Color()
@@ -273,27 +367,8 @@ export function buildPlants(renderer: THREE.WebGLRenderer, river: River, eye: TH
     }
   })
 
-  // --- distant trees: photograph each variant once, then draw billboards ---
-  const CELL = 384, rt = new THREE.WebGLRenderTarget(CELL * vars.length, CELL * 2, {
-    type: THREE.HalfFloatType, samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4,
-  })
-  const bs = new THREE.Scene()
-  renderer.setRenderTarget(rt)
-  const old = renderer.getClearColor(new THREE.Color()), oa = renderer.getClearAlpha()
-  renderer.setClearColor(0x000000, 0); renderer.clear()
-  vars.forEach((v, i) => {
-    bs.clear()
-    const map = (t: THREE.Texture) => new THREE.MeshBasicMaterial({ map: t, alphaTest: 0.4, side: THREE.DoubleSide, vertexColors: true })
-    const tg = v.trunk.clone(); setColor(tg, () => [0.42, 0.52, 0.7])
-    bs.add(new THREE.Mesh(v.leaf, map(v.broad ? lf : fir)), new THREE.Mesh(tg, map(v.broad ? white : bark)))
-    const cam = new THREE.OrthographicCamera(-v.w / 2, v.w / 2, v.h * 1.03, 0, -50, 50)
-    rt.viewport.set(i * CELL, 0, CELL, CELL * 2); rt.scissor.copy(rt.viewport); rt.scissorTest = true
-    renderer.setRenderTarget(rt)
-    renderer.render(bs, cam)
-  })
-  renderer.setRenderTarget(null)
-  renderer.setClearColor(old, oa)
-
+  // --- distant trees: billboards ---
+  const { rt, material: bm, uModel } = treeCards(renderer, vars, fir, lf, bark, white)
   const bg = new THREE.InstancedBufferGeometry()
   const pl = new THREE.PlaneGeometry(1, 1); pl.translate(0, 0.5, 0)
   bg.index = pl.index; bg.attributes.position = pl.attributes.position; bg.attributes.uv = pl.attributes.uv
@@ -311,45 +386,13 @@ export function buildPlants(renderer: THREE.WebGLRenderer, river: River, eye: TH
   bg.setAttribute('iq', new THREE.InstancedBufferAttribute(iq, 4))
   bg.setAttribute('ic', new THREE.InstancedBufferAttribute(ic, 3))
   bg.setAttribute('id', new THREE.InstancedBufferAttribute(id, 1))
-  const uModel = { value: 99 }
   bg.instanceCount = all.length
-  const bm = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide, uniforms: { ...U, tA: { value: rt.texture }, uModel },
-    vertexShader: /* glsl */ `attribute vec4 ip,iq; attribute vec3 ic; attribute float id; uniform float uModel; varying vec2 vUv,vQ; varying vec3 vW,vC,vR; varying float vB; uniform vec3 uEye; uniform float uTime;
-      void main(){ vec3 f=uEye-ip.xyz; f.y=0.; f=normalize(f); vec3 r=vec3(f.z,0.,-f.x);
-        vec3 w=ip.xyz+r*position.x*iq.x+vec3(0.,position.y*iq.y,0.); w+=r*sin(uTime*1.2+ip.x)*.02*position.y*position.y*iq.y*.12;
-        vW=w; vQ=vec2(position.x*2.,position.y); vR=r; vC=ic; vB=iq.w; vUv=vec2((ip.w+.5+position.x*iq.z*.985)/${vars.length}.,position.y);
-        gl_Position=id<uModel?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(w,1.); }`,
-    fragmentShader: /* glsl */ `varying vec2 vUv,vQ; varying vec3 vW,vC,vR; varying float vB; uniform sampler2D tA; ${ENV_GLSL}
-      void main(){ vec4 t=texture2D(tA,vUv,-.6);
-        // small mips average the gaps in, so far trees would thin out to nothing without a boost
-        vec2 px=vec2(${(CELL * vars.length).toFixed(1)},${(CELL * 2).toFixed(1)}); vec2 gx=dFdx(vUv)*px,gy=dFdy(vUv)*px; float lod=max(0.,.5*log2(max(dot(gx,gx),dot(gy,gy))));
-        if(t.a*(1.+lod*.55)<.38) discard;
-        vec3 a=t.rgb/max(t.a,.08); a=mix(a*vec3(1.5,1.2,.9),a*vC,max(1.-vB,smoothstep(-.03,.02,a.r-a.b))); vec3 V=normalize(cameraPosition-vW);
-        vec3 N=normalize(vR*vQ.x*1.1+V*.62+vec3(0.,.42,0.));
-        float ao=mix(.45,1.,smoothstep(0.,.6,vQ.y));
-        float df=max(dot(N,uSunDir)*.82+.18,0.);
-        float tr=pow(max(dot(-V,uSunDir),0.),2.5)*mix(.55,1.5,vB);
-        vec3 c=a*(uAmb*(.55+.45*N.y)*ao+uSunCol*(df*.95+tr*.8)*ao);
-        gl_FragColor=vec4(aerial(c,vW),1.); }`,
-  })
   const bb = new THREE.Mesh(bg, bm)
   bb.frustumCulled = false
   group.add(bb)
 
   // --- willows and brush along the banks ---
-  const bushParts: THREE.BufferGeometry[] = []
-  for (let i = 0; i < 90; i++) {
-    const s = 0.34 + r() * 0.3, g = new THREE.PlaneGeometry(s, s * 1.2), a = r() * 6.283, q2 = Math.sqrt(r()) * 0.75, y = 0.12 + r() * 1.05 * (1 - q2 * 0.5)
-    g.rotateX((r() - 0.5) * 1.2); g.rotateY(r() * 6.283); g.translate(Math.cos(a) * q2, y, Math.sin(a) * q2)
-    bushParts.push(g)
-  }
-  const bush = mergeGeometries(bushParts)
-  setNormals(bush, (p) => new THREE.Vector3(p.x, p.y * 0.7 + 0.1, p.z))
-  setColor(bush, (p) => { const a = 0.32 + 0.7 * Math.min(1, p.y); return [a, a, a] })
-  const bushM = patch(new THREE.MeshStandardMaterial({ map: lf, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.9, vertexColors: true }), {
-    key: 'bush', vert: LEAF_VERT, normal: 'normal=normalize(vNormal);', light: LEAF_LIGHT(1.1),
-  })
+  const { bush, bushM } = bushKit(r, lf)
   const bi = new THREE.InstancedMesh(bush, bushM, 210)
   let k = 0
   for (let t = 0; t < 4000 && k < 210; t++) {
@@ -366,26 +409,7 @@ export function buildPlants(renderer: THREE.WebGLRenderer, river: River, eye: TH
   group.add(bi)
 
   // --- grass ---
-  const blades: number[] = [], bcol: number[] = [], bn: number[] = []
-  for (let i = 0; i < 9; i++) {
-    const a = r() * 6.283, d = r() * 0.14, h = 0.34 + r() * 0.42, l = (r() - 0.3) * 0.42, wd = 0.007 + r() * 0.006
-    const bx = Math.cos(a) * d, bz = Math.sin(a) * d, dx = Math.cos(a) * l, dz = Math.sin(a) * l, sx = -Math.sin(a) * wd, sz = Math.cos(a) * wd
-    const P = [0, 0.5, 1].map((t) => [bx + dx * t * t, h * (t - 0.12 * t * t), bz + dz * t * t, wd ? 1 - t : 0])
-    const tri = (p: number[][]) => p.forEach((v) => { blades.push(v[0], v[1], v[2]); const c = 0.4 + 0.75 * (v[1] / h); bcol.push(c, c, c); bn.push(v[0] * 1.5, 1, v[2] * 1.5) })
-    const L = (j: number) => [P[j][0] - sx * P[j][3], P[j][1], P[j][2] - sz * P[j][3]], Rr = (j: number) => [P[j][0] + sx * P[j][3], P[j][1], P[j][2] + sz * P[j][3]]
-    tri([L(0), Rr(0), L(1)]); tri([Rr(0), Rr(1), L(1)]); tri([L(1), Rr(1), P[2]])
-  }
-  const gg = new THREE.BufferGeometry()
-  gg.setAttribute('position', new THREE.Float32BufferAttribute(blades, 3))
-  gg.setAttribute('color', new THREE.Float32BufferAttribute(bcol, 3))
-  gg.setAttribute('normal', new THREE.Float32BufferAttribute(bn, 3))
-  const gm = patch(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.8, vertexColors: true }), {
-    key: 'grass',
-    vert: /* glsl */ `vec3 iw=instanceMatrix[3].xyz; float gust=texture2D(tNoise,iw.xz*.02-vec2(uTime*.05,uTime*.02)).r;
-      transformed.x+=position.y*position.y*(.12+gust*.55+.07*sin(uTime*4.+iw.x*3.)); transformed.z+=position.y*position.y*.1*sin(uTime*2.3+iw.z*2.);`,
-    vertPars: 'uniform sampler2D tNoise;',
-    normal: 'normal=normalize(vNormal);', light: LEAF_LIGHT(1.3),
-  })
+  const { gg, gm } = grassKit(r)
   const GN = 9500, tufts: { m: THREE.Matrix4; c: THREE.Color; x: number }[] = []
   k = 0
   const gt = new THREE.Color()

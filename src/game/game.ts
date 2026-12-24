@@ -72,6 +72,9 @@ export class Game {
   private fightClick = 0
   private waded = 0
   private wadeT = 9
+  /** Turns the view the way you are walking, on rivers you can walk along. */
+  private turn = 0
+  private where = ''
   private spot = new THREE.Vector2()
   private wake = 0
   private menuT = 0
@@ -99,7 +102,7 @@ export class Game {
   private get stowed() { return this.mode === 'landed' || this.mode === 'attack' || this.mode === 'mauled' }
 
   enter(world: World) {
-    this.world = world
+    this.world = world; this.where = ''
     this.fish = null
     this.net.visible = false
     this.hud.hideCatch(); this.ambush.enter(world)
@@ -108,12 +111,13 @@ export class Game {
     this.bank()
   }
   /** Back to where you walked in. */
-  private bank() {
+  private bank(x = 0) {
     const { river, eye } = this.world
-    this.wader = new Wader(river)
-    this.ground = river.height(0, this.wader.z)
-    this.walk.x = this.walk.y = 0; this.wadeT = 9
-    eye.set(0, EYE_H, this.wader.z)
+    this.wader = new Wader(river, Math.random, x)
+    this.ground = river.height(x, this.wader.z)
+    this.walk.x = this.walk.y = 0; this.wadeT = 9; this.turn = 0
+    eye.set(x, EYE_H, this.wader.z)
+    this.world.follow(true)
   }
   begin() { this.bank(); this.reset(); this.prowl.reset(); this.mode = 'ready'; this.casts = this.catches.length ? 9 : 0 }
   toMenu() { this.ambush.cancel(); this.due = null; this.hud.prompt(null); this.hud.hurt(0, 0, 0); this.roll = 0; this.bank(); this.mode = 'menu'; this.hud.hideCatch(); this.net.visible = false; this.fish = null; this.charge = -1 }
@@ -242,6 +246,8 @@ export class Game {
     if (this.form < 0.3) { x = lerp(this.world.eye.x, x, 0.72); z = lerp(this.world.eye.z, z, 0.72); this.hud.word('Piled up', '#ff6242') }
     const w = river.halfWidth(x) - 0.35, n = clamp(river.toN(x, z), -w, w)
     z = n + zc(x)
+    // a cast onto an island falls back to the water in front of it
+    if (river.beat.reach) for (let i = 0; i < 40 && river.island(x, river.toN(x, z)) < 1.35; i++) { x += (this.world.eye.x - x) * 0.04; z += (this.world.eye.z - z) * 0.04 }
     this.line.layDown(this.rod.tip, x, z, 0.16 + 0.3 * this.form + (this.form < 0.3 ? 0.7 : 0), Math.random() * 6)
     this.mode = 'fall'; this.landT = 0; this.free = 0; this.casts++; this.ticks = 0; if (this.nymph) this.nymphCasts++
   }
@@ -317,6 +323,7 @@ export class Game {
 
     k.vx += (vx - k.vx) * damp(6, dt); k.vz += (vz - k.vz) * damp(6, dt)
     t.pos.x += k.vx * dt; t.pos.z += k.vz * dt
+    if (river.island(t.pos.x, river.toN(t.pos.x, t.pos.z)) < 1.4) { t.pos.x -= k.vx * dt; t.pos.z -= k.vz * dt; k.heading = -0.6 - Math.random() * 1.8; k.vx *= 0.5; k.vz *= 0.5 } // it will not beach itself
     const bed = river.height(t.pos.x, t.pos.z)
 
     if (jumping) {
@@ -406,7 +413,7 @@ export class Game {
   revive() {
     if (this.mode !== 'mauled') return
     this.hud.hideCatch(); this.hud.hurt(0, 0, 0); this.ambush.cancel(); this.roll = 0
-    this.bank(); this.reset(); this.prowl.reset()
+    this.bank(this.world.river.beat.reach ? this.wader.x : 0); this.reset(); this.prowl.reset()
     this.hud.flash('Back on the bank')
   }
   private updateAttack(dt: number) {
@@ -597,7 +604,8 @@ export class Game {
     // knees and a short rocking step; you sink with the riverbed
     const y = EYE_H + 0.75 * (river.height(w.x, w.z) - this.ground)
     eye.x = w.x; eye.z = w.z
-    eye.y += (y + 0.022 * Math.min(1, w.speed) * Math.sin((w.gait / 0.55) * Math.PI * 2) - eye.y) * damp(7, dt)
+    if (river.beat.reach) this.updateWalk(dt)
+    eye.y += (y + 0.022 * Math.min(1, w.speed) * Math.sin(w.gait * Math.PI * 2) - eye.y) * damp(7, dt)
 
     for (const t of trout) {
       if (t.state === 'hooked') continue
@@ -611,6 +619,15 @@ export class Game {
     }
   }
 
+  /** On a river you can walk: bring the scenery along, look where you are going, and say where that is. */
+  private updateWalk(dt: number) {
+    const w = this.wader, { river } = this.world, along = this.mode === 'ready' ? this.walk.x : 0
+    this.turn += ((along && w.speed > 0.4 ? along * (along > 0 ? 0.95 : 0.6) * smooth(0.5, 1, w.stride) : 0) - this.turn) * damp(along ? 1.7 : 1.1, dt)
+    this.world.follow()
+    const m = Math.round(Math.abs(w.x) / 10) * 10, text = `${river.spot(w.x)}${m ? `, ${m} m ${w.x < 0 ? 'upstream' : 'downstream'}` : ''}`
+    if (text !== this.where) { this.where = text; this.hud.where(text) }
+  }
+
   private updateCamera(dt: number, eye: THREE.Vector3) {
     const { cam } = this
     if (this.mode === 'attack' || this.mode === 'mauled') {
@@ -619,11 +636,12 @@ export class Game {
       cam.position.copy(v.pos); this.lens(); return
     }
     this.roll *= Math.exp(-dt * 5)
-    let yaw = -0.44 + this.cursor.x * 0.7, pitch = -0.19 + this.cursor.y * 0.13, fov = 54, k = 2.6
+    let yaw = -0.44 + this.turn + this.cursor.x * 0.7, pitch = -0.19 + this.cursor.y * 0.13, fov = 54, k = 2.6
     const pos = new THREE.Vector3(eye.x, eye.y + Math.sin(this.bob * 0.9) * 0.006, eye.z)
     if (this.mode === 'menu') {
       this.menuT += dt
-      yaw = -1.34 + Math.sin(this.menuT * 0.07) * 0.1 + this.cursor.x * 0.05; pitch = -0.035 + this.cursor.y * 0.02; fov = 50; k = 1.2
+      const m = this.world.river.beat.reach?.menu ?? { yaw: -1.34, pitch: -0.035 }
+      yaw = m.yaw + Math.sin(this.menuT * 0.07) * 0.1 + this.cursor.x * 0.05; pitch = m.pitch + this.cursor.y * 0.02; fov = 50; k = 1.2
       pos.y -= 0.7
     } else if (this.mode === 'drift' || this.mode === 'fall') fov = 45
     else if (this.mode === 'back' || this.mode === 'fwd') { fov = 60; pitch += 0.085; k = 3.2 } // look up at the loop
@@ -708,6 +726,8 @@ export class Game {
       if (this.wadeT < 1.4) ring = { kind: 'wade', noise: w.noise, depth: depthName(w.depth), strain: clamp(w.push / MAX_PUSH) }
       if (this.waded && this.waded < 14) tip = 'Short steps are quiet. Long strides push waves that trout feel.'
       else if (this.nymph && this.nymphCasts < 3) tip = 'Cast 3 or 4 metres upstream of the fish, so the nymph has time to sink.'
+      else if (world.river.beat.reach && this.walk.x && (this.walk.x < 0 ? w.x < world.river.walk.x0 + 0.05 : w.x > world.river.walk.x1 - 0.05)) tip = 'This is as far as you can walk this way.'
+      else if (world.river.beat.reach && !this.waded && this.casts < 3) tip = 'Hold A or D to walk the bank, and keep holding to go faster. Trout hold all along it.'
       else if (!this.nymph && this.casts < 3) tip = this.waded ? 'Hold the mouse to cast. Aim a few feet upstream of a rising trout.' : 'Hold the mouse to cast a few feet upstream of a rising trout, or wade closer with W A S D.'
     }
     marks.wary = world.trout.filter((t) => t.wary > 0.12 && t.pressed && t.state !== 'hooked' && !t.gone).map((t) => ({ ...this.px({ x: t.pos.x, y: 0, z: t.pos.z }), k: clamp(t.wary / 0.9) }))

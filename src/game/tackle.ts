@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { U, patch } from '../render/env'
 import { damp, lerp } from '../world/noise'
-import type { FlySpec } from './flies'
+import { GLSL_ZC } from '../world/river'
+import { isMayfly, type FlySpec } from './flies'
 import { N, type FlyLine } from './line'
 
 const LEN = 2.75, SEG = 30, RAD = 9
@@ -228,7 +229,7 @@ export function buildFly(f: FlySpec) {
   g.add(hook, body)
   const hp: number[] = []
   for (let i = 0; i < 46; i++) {
-    const a = (i / 46) * 6.283, flat = f.id === 'adams' || f.id === 'olive'
+    const a = (i / 46) * 6.283, flat = isMayfly(f.id)
     const l = k * (0.75 + 0.25 * Math.sin(i * 7.7)), x = k * 0.42 + Math.sin(i * 3.1) * k * 0.08
     const d = flat ? [Math.cos(a), 0.12, Math.sin(a)] : [0.12 * Math.sin(i), Math.cos(a), Math.sin(a)]
     const w = k * 0.025
@@ -236,7 +237,7 @@ export function buildFly(f: FlySpec) {
   }
   const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3)); hg.computeVertexNormals()
   g.add(new THREE.Mesh(hg, m(f.hackle)))
-  if (f.id === 'adams' || f.id === 'olive') {
+  if (isMayfly(f.id)) {
     const post = new THREE.Mesh(new THREE.ConeGeometry(k * 0.2, k * 1.0, 7), m(f.wing)); post.rotation.x = Math.PI; post.position.set(k * 0.42, k * 0.7, 0)
     g.add(post)
     for (const z of [-1, 0, 1]) { const t = new THREE.Mesh(new THREE.CylinderGeometry(k * 0.012, k * 0.012, k * 1.1, 3), m(f.hackle)); t.position.set(-k * 1.1, k * 0.2, z * k * 0.16); t.rotation.set(z * 0.3, 0, 1.45); g.add(t) }
@@ -300,14 +301,16 @@ export class Particles {
 /** The hatch: insects dancing over the water where the light catches them. */
 export class Hatch {
   readonly points: THREE.Points
-  constructor(n: number, zOf: (x: number) => number, seed: () => number) {
+  /** `wide` is set on long rivers: the insects then keep station around you as you walk. */
+  constructor(n: number, zOf: (x: number) => number, seed: () => number, wide = 0) {
     const p = new Float32Array(n * 3), o = new Float32Array(n * 3)
-    for (let i = 0; i < n; i++) { const x = -26 + seed() * 34; p.set([x, 0.25 + seed() * seed() * 2.6, zOf(x) - 8 + seed() * 13], i * 3); o.set([seed() * 6.3, 0.6 + seed(), 0.3 + seed() * 0.7], i * 3) }
+    for (let i = 0; i < n; i++) { const x = -26 + seed() * 34; p.set([x, 0.25 + seed() * seed() * 2.6, wide ? (seed() * 1.5 - 0.7) * wide : zOf(x) - 8 + seed() * 13], i * 3); o.set([seed() * 6.3, 0.6 + seed(), 0.3 + seed() * 0.7], i * 3) }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('o', new THREE.BufferAttribute(o, 3))
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({
       transparent: true, depthTest: false, depthWrite: false, uniforms: { uTime: U.uTime, uSunCol: U.uSunCol, uAmb: U.uAmb, uSunDir: U.uSunDir, uH: { value: 900 } },
-      vertexShader: `attribute vec3 o; uniform float uTime,uH; uniform vec3 uSunDir; varying float vA,vB; void main(){ vec3 p=position; float t=uTime*o.y;
+      vertexShader: `attribute vec3 o; uniform float uTime,uH; uniform vec3 uSunDir; varying float vA,vB; ${GLSL_ZC} void main(){ vec3 p=position; float t=uTime*o.y;
+        ${wide ? 'p.x+=34.*floor((cameraPosition.x-9.-p.x)/34.+.5); p.z+=zc(p.x);' : ''}
         p+=vec3(sin(t*.7+o.x)*.8+sin(t*2.3+o.x*3.)*.22,sin(t*1.9+o.x*2.)*.3*o.z+sin(t*5.)*.05,cos(t*.6+o.x*1.7)*.7); vec4 v=viewMatrix*vec4(p,1.); gl_Position=projectionMatrix*v;
         gl_PointSize=clamp(.017*uH/-v.z,1.3,5.); vA=.55+.45*sin(uTime*37.*o.y+o.x); vB=pow(max(dot(normalize(p-cameraPosition),uSunDir),0.),2.); }`,
       fragmentShader: 'varying float vA,vB; uniform vec3 uSunCol,uAmb; void main(){ float r=length(gl_PointCoord-.5)*2.; if(r>1.) discard; gl_FragColor=vec4((uAmb*.7+uSunCol*(.35+1.3*vB))*vec3(.95,.9,.75),(1.-r)*vA*.7); }',

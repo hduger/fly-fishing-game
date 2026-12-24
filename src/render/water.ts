@@ -3,6 +3,7 @@ import type { River } from '../world/river'
 import { GLSL_ZC, zc } from '../world/river'
 import { ENV_GLSL, U } from './env'
 
+/** The stretch covered by the current map, and how far it reaches either side of the middle. */
 const X0 = -170, X1 = 90, NH = 13
 export const MAX_RINGS = 28
 
@@ -21,6 +22,8 @@ export class Water {
     uRefM: { value: new THREE.Matrix4() },
     uAbs: { value: new THREE.Vector3() },
     uScat: { value: new THREE.Color() },
+    /** Start, length and half-width of the current map. */
+    uMap: { value: new THREE.Vector3(X0, X1 - X0, NH) },
     uReveal: { value: 0 },
     uRings: { value: Array.from({ length: MAX_RINGS }, () => new THREE.Vector4(0, 0, 99, 0)) },
     uRingN: { value: 0 },
@@ -43,7 +46,7 @@ export class Water {
         ${ENV_GLSL}
         ${GLSL_ZC}
         uniform sampler2D tOpaque,tDepth,tRefl,tWN,tFlow;
-        uniform vec2 uRes; uniform mat4 uInvVP; uniform vec3 uAbs,uScat; uniform float uReveal; uniform int uRingN;
+        uniform vec2 uRes; uniform vec3 uMap; uniform mat4 uInvVP; uniform vec3 uAbs,uScat; uniform float uReveal; uniform int uRingN;
         uniform vec4 uRings[${MAX_RINGS}];
         vec3 wpos(vec2 uv,float d){ vec4 p=uInvVP*vec4(uv*2.-1.,d*2.-1.,1.); return p.xyz/p.w; }
         vec3 wn(vec2 p,float s){ return texture2D(tWN,p*s).xyz; }
@@ -55,7 +58,7 @@ export class Water {
 
           // river-straightened coordinates, so ripples run with the current around bends
           vec2 p=vec2(vW.x,vW.z-zc(vW.x));
-          vec4 fl=texture2D(tFlow,vec2((p.x-(${X0.toFixed(1)}))/${(X1 - X0).toFixed(1)},(p.y+${NH.toFixed(1)})/${(NH * 2).toFixed(1)}));
+          vec4 fl=texture2D(tFlow,vec2((p.x-uMap.x)/uMap.y,(p.y+uMap.z)/(uMap.z*2.)));
           vec2 v=fl.xy; float turb=fl.z;
 
           // two overlapping advection phases hide the reset
@@ -126,12 +129,15 @@ export class Water {
   }
 
   setRiver(river: River) {
-    const w = 512, h = 96
+    const long = river.beat.reach, x0 = long ? -long.up - 120 : X0, x1 = long ? long.down + 120 : X1, nh = long ? 25 : NH
+    const w = long ? 1800 : 512, h = long ? 150 : 96
+    this.uniforms.uMap.value.set(x0, x1 - x0, nh)
+    this.mesh.scale.x = long ? 1.7 : 1; this.mesh.position.set(0, 0, 0)
     const d = new Uint16Array(w * h * 4)
     const f = { x: 0, z: 0, speed: 0 }
     const H = THREE.DataUtils.toHalfFloat
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
-      const x = X0 + ((X1 - X0) * (i + 0.5)) / w, n = -NH + (2 * NH * (j + 0.5)) / h
+      const x = x0 + ((x1 - x0) * (i + 0.5)) / w, n = -nh + (2 * nh * (j + 0.5)) / h
       river.flow(x, n + zc(x), f)
       const o = (j * w + i) * 4
       const slope = zc(x + 0.5) - zc(x - 0.5)
@@ -156,6 +162,7 @@ export class Water {
   }
 
   update(dt: number, river: River) {
+    if (river.beat.reach) { const x = U.uEye.value.x; this.mesh.position.set(x + 560 * 1.7, 0, zc(x) - 80) } // the sheet of water comes along with you
     const f = { x: 0, z: 0, speed: 0 }
     this.rings = this.rings.filter((r) => r.age < 3.2)
     this.rings.forEach((r, i) => {

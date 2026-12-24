@@ -1,6 +1,6 @@
 # Dead Drift
 
-A stream fly fishing game for the browser. TypeScript, three.js and Vite, with every texture, fish, tree and sound generated in code.
+A stream fly fishing game for the browser. TypeScript, three.js and Vite, with every fish, tree and sound generated in code. The stone is photographed.
 
 Play it at https://hduger.github.io/fly-fishing-game/. Every push to `main` is tested, built and published there.
 
@@ -8,7 +8,7 @@ Play it at https://hduger.github.io/fly-fishing-game/. Every push to `main` is t
 npm install
 npm run dev      # http://localhost:5210
 npm run build    # static site in dist/
-npm test         # mending, casting rhythm, wading, nymphs and attacks
+npm test         # mending, casting rhythm, wading, nymphs, attacks and the long rivers
 ```
 
 ## How to play
@@ -24,7 +24,7 @@ npm test         # mending, casting rhythm, wading, nymphs and attacks
 | Wade out / back, upstream / downstream | W / S, A / D with the line in | Wade out / Back, Upstream / Downstream |
 | Set the hook, then reel | click, then hold | same |
 | See the current | V | Read water |
-| Change fly | 1 to 4 | tap a fly |
+| Change fly | 1 to 6 | tap a fly |
 | Dry flies or nymphs | T | Dry flies / Nymphs |
 | Fish the nymph shallower / deeper | Q / E | minus / plus |
 | Shoot whatever is on top of you | the key on screen: F, G, X or C | tap that letter |
@@ -32,6 +32,15 @@ npm test         # mending, casting rhythm, wading, nymphs and attacks
 Release each stroke when the line has straightened: more line out means a longer wait. When a hooked trout runs or jumps, let go.
 
 Wade to get a better angle across the currents. Tap to take short, quiet steps; hold to stride, which is faster but pushes waves that trout feel and can cost you your footing in heavy water. Trout face upstream, so come up from behind them. Broken water hides you.
+
+### The Snake River
+
+Two of the rivers are stretches of the Snake in Idaho, each with 660 m of bank to walk. Get to the edge of the water and hold A or D: you speed up on dry ground and in the shallows, and the view turns the way you are going. The name of the water you have reached is at the top left.
+
+- **South Fork, Swan Valley.** Big, pushy water under cottonwoods, mostly cutthroat. Riffles, willow islands, and a deep hole under cliffs at the top end.
+- **Henry's Fork, Island Park.** Wide, clear and slow over weed beds, with the Tetons on the skyline, and mostly large rainbows. You can wade nearly all of it.
+
+They are drawn from the character of the real places, not surveyed: stretches that are miles apart are a short walk here, and the Tetons are closer.
 
 ### Fishing a nymph
 
@@ -64,8 +73,15 @@ The game watches its own frame rate and trades detail for speed: resolution firs
 - `src/game/attack.ts`: when an animal attacks, the keys and the timing. `ambush.ts` stages it.
 - `src/beasts/`: the bear and the mountain lion, sculpted from soft shapes, with a skeleton and fur
 - `src/ui/throat.ts`: their growls and roars, worked out from how a throat makes sound
-- `src/world/beats.ts`: the three stretches of river (currents, rocks, light, where trout hold)
+- `src/world/beats.ts`: the rivers (currents, rocks, light, where trout hold)
+- `src/world/snake.ts`: the two long rivers, described at points along the walk and blended between them. `longland.ts` builds their ground, and `longlife.ts` grows trees, grass, weed and stones around you as you go.
 - `src/fish/`: trout anatomy, skin painting and behaviour
 - `src/render/`: water shader and image pipeline
+- `index.html` and `src/ui/opening.ts`: the loading screen
+- `src/textures/`: photographed stone, loaded by `src/render/photos.ts` once the game is running
 
 In dev builds `window.dd` steps the game by hand, which is useful for debugging.
+
+## Credits
+
+The river stones, boulders and lichen are photo scans from [Poly Haven](https://polyhaven.com), free to use under CC0: [Ganges River Pebbles](https://polyhaven.com/a/ganges_river_pebbles) by Amal Kumar, [Rock Boulder Dry](https://polyhaven.com/a/rock_boulder_dry) by Dimitrios Savva and Rico Cilliers, and [Mossy Rock](https://polyhaven.com/a/mossy_rock) by Rob Tuytel. `tools/pack_textures.py` shrinks the originals to the files in `src/textures/`. The two lightest graphics levels do without them.

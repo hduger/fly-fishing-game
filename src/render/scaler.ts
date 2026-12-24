@@ -16,13 +16,15 @@ export interface Level {
   forest: number
   /** Draw one in this many ground triangles' rows and columns, and one in this many layers of fur. */
   ground: 1 | 2
+  /** Uses the photographed stone. */
+  photo: boolean
   fur: number
 }
 export const LEVELS: Level[] = [
-  { msaa: 0, refl: 0.2, reflEvery: 6, shadow: 0, shadowQuick: 0, grass: 0.15, bushes: 0.35, trees: 0, forest: 0.45, ground: 2, fur: 4 },
-  { msaa: 0, refl: 0.25, reflEvery: 3, shadow: 0, shadowQuick: 3, grass: 0.35, bushes: 0.65, trees: 19, forest: 0.8, ground: 2, fur: 2 },
-  { msaa: 2, refl: 0.34, reflEvery: 2, shadow: 6, shadowQuick: 2, grass: 0.65, bushes: 1, trees: 99, forest: 1, ground: 1, fur: 1 },
-  { msaa: 4, refl: 0.5, reflEvery: 1, shadow: 3, shadowQuick: 1, grass: 1, bushes: 1, trees: 99, forest: 1, ground: 1, fur: 1 },
+  { msaa: 0, refl: 0.2, reflEvery: 6, shadow: 0, shadowQuick: 0, grass: 0.15, bushes: 0.35, trees: 0, forest: 0.45, ground: 2, photo: false, fur: 4 },
+  { msaa: 0, refl: 0.25, reflEvery: 3, shadow: 0, shadowQuick: 3, grass: 0.35, bushes: 0.65, trees: 19, forest: 0.8, ground: 2, photo: false, fur: 2 },
+  { msaa: 2, refl: 0.34, reflEvery: 2, shadow: 6, shadowQuick: 2, grass: 0.65, bushes: 1, trees: 99, forest: 1, ground: 1, photo: true, fur: 1 },
+  { msaa: 4, refl: 0.5, reflEvery: 1, shadow: 3, shadowQuick: 1, grass: 1, bushes: 1, trees: 99, forest: 1, ground: 1, photo: true, fur: 1 },
 ]
 
 interface Rung { level: number; scale: number }

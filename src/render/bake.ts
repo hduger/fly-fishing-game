@@ -11,12 +11,13 @@ float gn(vec2 p,float P){ vec2 i=floor(p),f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.);
   return mix(mix(G(vec2(0,0)),G(vec2(1,0)),u.x),mix(G(vec2(0,1)),G(vec2(1,1)),u.x),u.y)*1.4; }
 float fbm(vec2 p,float P,int o){ float s=0.,a=.5; for(int i=0;i<o;i++){ s+=a*gn(p,P); p=p*2.+3.; P*=2.; a*=.5; } return s; }`
 
-function bake(r: THREE.WebGLRenderer, size: number, body: string, type: THREE.TextureDataType = THREE.UnsignedByteType) {
+function bake(r: THREE.WebGLRenderer, size: number, body: string, type: THREE.TextureDataType = THREE.UnsignedByteType, uniforms: Record<string, THREE.IUniform> = {}) {
   const rt = new THREE.WebGLRenderTarget(size, size, {
     type, depthBuffer: false, generateMipmaps: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
     minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 8,
   })
   const mat = new THREE.ShaderMaterial({
+    uniforms,
     vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=vec4(position.xy,0.,1.); }',
     fragmentShader: LIB + body,
   })
@@ -26,6 +27,18 @@ function bake(r: THREE.WebGLRenderer, size: number, body: string, type: THREE.Te
   r.setRenderTarget(null)
   mat.dispose(); q.dispose()
   return rt.texture
+}
+
+/** Turns a grey 2 x 2 sheet into one texture holding a map in each channel. */
+export function unpackMaps(r: THREE.WebGLRenderer, sheet: ImageBitmap) {
+  const t = new THREE.Texture(sheet)
+  t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true
+  const n = sheet.width / 2
+  const out = bake(r, n, `uniform sampler2D tSheet; void main(){ ivec2 p=ivec2(gl_FragCoord.xy); const int n=${n};
+    gl_FragColor=vec4(texelFetch(tSheet,p,0).r,texelFetch(tSheet,p+ivec2(n,0),0).r,texelFetch(tSheet,p+ivec2(0,n),0).r,texelFetch(tSheet,p+n,0).r); }`,
+    THREE.UnsignedByteType, { tSheet: { value: t } })
+  t.dispose()
+  return out
 }
 
 // River cobbles: rounded Voronoi cells with the red, green and slate argillite you see in mountain streams.

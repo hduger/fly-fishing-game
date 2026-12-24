@@ -11,16 +11,26 @@ export const U = {
   uFogSun: { value: new THREE.Color() },
   uFogD: { value: 0.002 },
   uMist: { value: 0 },
+  /** How far trout are brightened so you can make them out through the water. */
+  uLift: { value: 1 },
   uEye: { value: new THREE.Vector3() },
   /** 1 when the going is slow: shaders leave out the finer texture. */
   uLite: { value: 0 },
   tNoise: { value: null as THREE.Texture | null },
   tPeb: { value: null as THREE.Texture | null },
   tPebN: { value: null as THREE.Texture | null },
+  /** 1 once the photographed stone has arrived. Each has colour, and maps: normal x and y, height, roughness. */
+  uPhoto: { value: 0 },
+  tStone: { value: null as THREE.Texture | null },
+  tStoneM: { value: null as THREE.Texture | null },
+  tRock: { value: null as THREE.Texture | null },
+  tRockM: { value: null as THREE.Texture | null },
+  tMoss: { value: null as THREE.Texture | null },
+  tMossM: { value: null as THREE.Texture | null },
 }
 
 export const ENV_GLSL = /* glsl */ `
-uniform float uTime,uFogD,uMist,uLite;
+uniform float uTime,uFogD,uMist,uLite,uPhoto;
 uniform vec3 uSunDir,uSunCol,uAmb,uFogCol,uFogSun;
 uniform sampler2D tNoise;
 vec3 aerial(vec3 c, vec3 w){
@@ -97,4 +107,5 @@ export function applyLight(b: Beat) {
   U.uFogSun.value.set(l.fogSun).multiplyScalar(1.15)
   U.uFogD.value = l.fogD
   U.uMist.value = l.mist
+  U.uLift.value = l.lift ?? 1
 }

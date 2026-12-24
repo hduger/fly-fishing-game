@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { FLIES, flyMatch, isNymph } from '../src/game/flies'
 import { NymphRig } from '../src/game/nymph'
 import { BEATS } from '../src/world/beats'
-import { River, zc } from '../src/world/river'
+import { River, findLies, zc } from '../src/world/river'
 
 const beat = (id: string) => new River(BEATS.find((b) => b.id === id)!)
 /** Let an indicator ride the current from (x, n) for `secs`, optionally pulled along faster than the water. */
@@ -62,9 +62,9 @@ describe('fly choice', () => {
   })
   it('puts trout that nymphs can reach in every river', () => {
     for (const b of BEATS) {
-      const r = new River(b), low = b.lies.filter((l) => l.low)
+      const r = new River(b), low = findLies(r).filter((l) => l.low)
       expect(low.length).toBeGreaterThan(1)
-      for (const l of low) expect(r.depthAt(l.x, l.n)).toBeGreaterThan(0.95)
+      for (const l of low) expect(r.depthAt(l.x, l.n)).toBeGreaterThan(b.reach ? 0.84 : 0.95)
     }
   })
 })

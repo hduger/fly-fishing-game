@@ -138,7 +138,7 @@ export interface SwimUniforms { uPhase: { value: number }; uAmp: { value: number
 let shared: { body: THREE.BufferGeometry; upper: THREE.BufferGeometry; lower: THREE.BufferGeometry; eye: THREE.BufferGeometry; eyeT: THREE.Texture } | null = null
 
 /** Water eats most of the light on a holding fish. Give some back so it can be spotted from the bank. */
-const LIFT = `outgoingLight*=1.+.95*smoothstep(.02,-.3,vW.y)+1.1*smoothstep(-.4,-1.1,vW.y);
+const LIFT = `outgoingLight*=1.+uLift*(.95*smoothstep(.02,-.3,vW.y)+1.1*smoothstep(-.4,-1.1,vW.y));
   // a turning flank catches the light: brighter skin, not a new color, and only under water
   float fl=uFlash*smoothstep(-.12,-.45,vW.y); outgoingLight+=fl*(uSunCol*.5+uAmb*1.1)*(diffuseColor.rgb*1.25+.07);`
 
@@ -152,7 +152,7 @@ export class TroutModel {
     const skin = troutSkin(id)
     const vn = /* glsl */ `float sa; vec3 sp=swim(position,sa); { float c=cos(sa),n=sin(sa); objectNormal=vec3(objectNormal.x*c+objectNormal.z*n,objectNormal.y,-objectNormal.x*n+objectNormal.z*c); }`
     const mk = <T extends THREE.Material>(m: T, key: string, extra = '', light = '') => {
-      patch(m, { key: 'trout-' + key, uniforms: this.swim as unknown as Record<string, THREE.IUniform>, vertPars: BEND, fragPars: 'uniform float uFlash;', vertNormal: vn, vert: `transformed=sp;${extra}`, light: light + LIFT })
+      patch(m, { key: 'trout-' + key, uniforms: this.swim as unknown as Record<string, THREE.IUniform>, vertPars: BEND, fragPars: 'uniform float uFlash,uLift;', vertNormal: vn, vert: `transformed=sp;${extra}`, light: light + LIFT })
       this.mats.push(m)
       return m
     }

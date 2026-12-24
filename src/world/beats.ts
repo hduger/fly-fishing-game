@@ -1,5 +1,6 @@
 import type { SpeciesId } from '../fish/species'
 import type { FlyId } from '../game/flies'
+import { SNAKE, type Reach } from './snake'
 
 /** A lane of current: n is metres from the river centreline (positive = your bank). */
 export interface Lane { n: number; w: number; speed: number }
@@ -22,6 +23,8 @@ export interface Beat {
   pools: { x: number; n: number; r: number; d: number }[]
   rocks: RockSpec[]
   lies: LieSpec[]
+  /** Set on rivers long enough to walk. Trout lies are then worked out from the currents (`findLies`). */
+  reach?: Reach
   hatch: FlyId
   hatchNote: string
   /** What they are eating under the surface. */
@@ -36,6 +39,8 @@ export interface Beat {
     fog: number; fogSun: number; fogD: number
     mist: number; clouds: number; exposure: number
     absorb: [number, number, number]; scatter: number
+    /** How much trout are brightened under water: 1 unless the sun already falls full on their flanks. */
+    lift?: number
     aspen: number // share of golden broadleaf trees
   }
 }
@@ -105,4 +110,5 @@ export const BEATS: Beat[] = [
       mist: 0.28, clouds: 0.6, exposure: 1.05, absorb: [0.36, 0.17, 0.21], scatter: 0x28534a, aspen: 0.36,
     },
   },
+  ...SNAKE,
 ]

@@ -7,11 +7,48 @@
     <meta name="description" content="A stream trout fishing game about reading current, casting in rhythm and mending line." />
     <title>Dead Drift</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23233a34'/%3E%3Cpath d='M20 6v11a6 6 0 1 1-12 0l4 3' fill='none' stroke='%23f2c14e' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+    <style>
+      /* here rather than in style.css, so it is on screen before anything else has downloaded */
+      html { background: #1c2c27; }
+      #opening { position: fixed; inset: 0; z-index: 9; display: grid; place-content: center; justify-items: center; background: #1c2c27; color: #f6efdc; font-family: 'National Park Variable', system-ui, sans-serif; transition: opacity 0.6s; }
+      #opening.gone { opacity: 0; pointer-events: none; }
+      #opening b { font-size: clamp(3rem, 9vw, 5.4rem); font-weight: 800; line-height: 1; letter-spacing: -0.025em; }
+      #opening p { min-height: 2.8em; max-width: 24rem; padding: 0 1.25rem; font-size: 1.1rem; line-height: 1.4; text-align: center; text-wrap: balance; }
+      #cast { position: relative; width: min(24rem, 72vw); height: 5rem; margin: 1.6rem 0 0.8rem; }
+      /* only transforms move, so they carry on while the river is being built */
+      #cast .line, #cast .end { position: absolute; left: 0; top: 50%; width: 100%; transition: transform 0.5s ease-out; }
+      #cast .line { height: 2px; margin-top: -1px; background: #f5c451; transform: scaleX(0); transform-origin: left; }
+      #cast .end { height: 0; }
+      #cast svg { position: absolute; left: -15px; top: -22px; width: 58px; height: 42px; overflow: visible; animation: bob 1.9s ease-in-out infinite alternate; }
+      #cast i { position: absolute; left: -26px; top: -4px; width: 80px; height: 22px; border: 1.5px solid #8fd6c4; border-radius: 50%; opacity: 0; animation: ring 2.8s ease-out infinite; }
+      #cast i + i { animation-delay: 1.4s; }
+      @keyframes bob { from { transform: translateY(-1.5px) rotate(-2deg); } to { transform: translateY(2px) rotate(3deg); } }
+      @keyframes ring { from { transform: scale(0.35); opacity: 0.75; } to { transform: scale(1.7); opacity: 0; } }
+    </style>
   </head>
   <body>
     <canvas id="view"></canvas>
     <canvas id="ring" aria-hidden="true"></canvas>
     <div id="ui"></div>
+    <div id="opening">
+      <b>Dead Drift</b>
+      <div id="cast" aria-hidden="true">
+        <span class="line"></span>
+        <span class="end"><i></i><i></i><svg viewBox="0 0 44 32"><g transform="matrix(-1 0 0 1 44 0)" stroke-linecap="round"><path d="M12 17H33M12 17q-3 9 5 9q5 0 4-5" fill="none" stroke="#c9c5ba" stroke-width="1.6" /><path d="M12 16h19" stroke="#8b8a84" stroke-width="5" /><path d="M29 15l-3-11h6z" fill="#f4f2ea" /><path d="M12 16L2 12M12 16L2 17M29 15l-11-1M29 15l-8-2.5M29 15l-5-3M29 15l5-3M29 15l8-2.5M29 15l10-1" stroke="#b07a4c" stroke-width="1.2" /></g></svg></span>
+      </div>
+      <p role="status">Walking down to the river</p>
+    </div>
+    <script>
+      // the fly line pays out as the game loads; src/ui/opening.ts takes over once it is here
+      window.opening = function (share, text, secs) {
+        var o = document.getElementById('opening'), m = o.querySelectorAll('.line, .end'), p = o.querySelector('p')
+        m[0].style.transform = 'scaleX(' + share + ')'; m[1].style.transform = 'translateX(' + share * 100 + '%)'
+        m[0].style.transitionDuration = m[1].style.transitionDuration = (secs || 0.5) + 's'
+        if (text && p.textContent !== text) p.textContent = text
+      }
+      requestAnimationFrame(function () { requestAnimationFrame(function () { if (!window.openingMoved) opening(0.22, '', 5) }) })
+      addEventListener('error', function (e) { if (e.target.tagName === 'SCRIPT') opening(0, 'The game did not download. Check your connection, then reload the page.') }, true)
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

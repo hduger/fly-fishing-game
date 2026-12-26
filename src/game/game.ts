@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { patch } from '../render/env'
 import type { Trout } from '../fish/trout'
 import type { Water } from '../render/water'
 import type { Sound } from '../ui/audio'
@@ -365,7 +366,7 @@ export class Game {
     this.line.tight(dt, tip, m, 0.45 * clamp(1 - k.tension * 1.6))
     this.line.length = dist
   }
-  private breach(t: Trout, p: number) { this.water.ring(t.pos.x, t.pos.z, 0.5 * p, 1.1); this.water.ring(t.pos.x + 0.1, t.pos.z, 0.3 * p, 0.7); this.parts.splash(t.pos.x, 0, t.pos.z, 38, 2.6 * p); this.snd.splash(p) }
+  private breach(t: Trout, p: number) { this.water.ring(t.pos.x, t.pos.z, 0.5 * p, 1.1); this.water.ring(t.pos.x + 0.1, t.pos.z, 0.3 * p, 0.7); this.parts.splash(t.pos.x, 0, t.pos.z, 46, 2.7 * p); this.parts.splash(t.pos.x, 0, t.pos.z, 34, 1.5 * p); this.snd.splash(p) }
   private lose(msg: string) {
     const t = this.fish!
     t.release(t.pos.clone()); this.fish = null
@@ -470,9 +471,10 @@ export class Game {
     else if (this.mode === 'fall') { elv = 20; stiff = 5 }
     else if (this.mode === 'drift') { elv = 9; stiff = 4 }
     else if (this.mode === 'fight' && this.fish) {
-      elv = this.held ? 68 : 50; stiff = 5
+      const top = THREE.MathUtils.radToDeg(this.pitch) + this.fov * 0.5 // the top of the view: keep the tip in it, to watch it load
+      elv = top + (this.held ? 13 : 4) + 11 * this.fight.tension; stiff = 5
       const p = this.fish.pos, d = new THREE.Vector3(p.x, p.y, p.z).sub(rod.tip).normalize()
-      load.copy(d).multiplyScalar(0.12 + this.fight.tension * 1.35)
+      load.copy(d).multiplyScalar(0.16 + this.fight.tension * 1.6)
       if (this.fish.pos.y < 0) load.x += Math.sin(this.bob * 17) * 0.03 * this.fight.stamina
       const fa = Math.atan2(p.x - eye.x, -(p.z - eye.z))
       rodAz = fa + clamp(this.cursor.x - this.toScreen(p).x, -1, 1) * 0.75
@@ -488,6 +490,7 @@ export class Game {
       const up = new THREE.Vector3(h * Math.min(cam.aspect * 0.62, 1.1), -h * 0.42, -deep).applyMatrix4(cam.matrixWorld)
       g.lerp(up, this.hands)
     }
+    rod.look.copy(cam.position); rod.px = (2 * Math.tan(deg(cam.fov) / 2)) / Math.max(1, innerHeight)
     rod.update(dt, g, elv, rodAz, load, stiff)
     rod.group.visible = !this.stowed
 
@@ -590,12 +593,13 @@ export class Game {
 
   private updateLanded(dt: number) {
     const t = this.fish!, l = t.len
-    t.pos.set(this.spot.x, l * 0.115 + Math.sin(this.bob * 1.4) * 0.006, this.spot.y)
+    t.pos.set(this.spot.x, l * 0.052 + Math.sin(this.bob * 1.4) * 0.005, this.spot.y)
     t.yaw = Math.PI + 0.2 + Math.sin(this.bob * 0.5) * 0.16
-    t.pitch = 0.04 + Math.sin(this.bob * 0.9) * 0.015; t.roll = -0.12
+    t.pitch = 0.03 + Math.sin(this.bob * 0.9) * 0.015; t.roll = -0.3
     const tired = Math.max(0, Math.sin(this.bob * 0.7) - 0.86) * 5
     t.animate(dt, 0.02 + tired, 0.14 + 0.12 * Math.sin(this.bob * 3.2))
-    this.net.position.set(t.pos.x + l * 0.02, 0.0, t.pos.z - l * 0.06)
+    t.model.swim.uCurve.value = 0.34 + 0.05 * Math.sin(this.bob * 0.5) // it lies along the curve of the bag
+    this.net.position.set(t.pos.x + l * 0.03, 0.0, t.pos.z - l * 0.015)
     if (Math.random() < dt * 5) { this.parts.splash(t.pos.x + (Math.random() - 0.5) * l * 0.6, l * 0.02, t.pos.z + 0.03, 1, 0.12); this.water.ring(t.pos.x + (Math.random() - 0.5) * l * 0.7, t.pos.z + 0.03, 0.05, 0.3) }
   }
 
@@ -683,8 +687,8 @@ export class Game {
     else if (this.mode === 'back' || this.mode === 'fwd') { fov = 60; pitch += 0.085; k = 3.2 } // look up at the loop
     else if (this.mode === 'fight' && this.fish) {
       const p = this.fish.pos
-      yaw = lerp(yaw, Math.atan2(p.x - eye.x, -(p.z - eye.z)), 0.78); fov = clamp(54 - Math.hypot(p.x - eye.x, p.z - eye.z) * 1.75, 34, 47) // lean in on a far fish
-      pitch = lerp(pitch, -Math.atan2(eye.y, Math.hypot(p.x - eye.x, p.z - eye.z)) + 0.05, 0.75)
+      yaw = lerp(yaw, Math.atan2(p.x - eye.x, -(p.z - eye.z)), 0.78); fov = clamp(60 - Math.hypot(p.x - eye.x, p.z - eye.z) * 1.6, 41, 52) // lean in on a far fish
+      pitch = lerp(pitch, -Math.atan2(eye.y, Math.hypot(p.x - eye.x, p.z - eye.z)) + 0.13, 0.8)
     } else if (this.mode === 'landed' && this.fish) {
       const t = this.fish, l = t.len, wide = cam.aspect > 1.1
       pos.set(t.pos.x + (wide ? l * 0.2 : 0), 0.03 + l * 0.82, t.pos.z + l * (wide ? 1.65 : 2.9)); yaw = wide ? 0.03 : 0; pitch = wide ? -0.2 : -0.44; fov = 42; k = 5
@@ -777,15 +781,23 @@ export class Game {
 /** Landing net, one unit long to match a one-unit trout. */
 function buildNet() {
   const g = new THREE.Group()
-  const wood = new THREE.MeshStandardMaterial({ color: 0x7a4a24, roughness: 0.45 })
+  const grain = (key: string, along: string) => patch(new THREE.MeshStandardMaterial({ roughness: 0.62 }), {
+    key, vertPars: 'varying vec3 vL; varying vec2 vQ;', vert: 'vL=position; vQ=uv;', fragPars: 'varying vec3 vL; varying vec2 vQ;',
+    // strips of walnut and ash glued side by side, worn at the edges
+    color: `float s=${along}, ply=fract(vQ.y*3.+.12), n=texture2D(tNoise,vec2(s*.7,vQ.y*1.4)).g, f=texture2D(tNoise,vec2(s*2.6,vQ.y*7.)).r;
+      vec3 c=mix(vec3(.105,.05,.024),vec3(.36,.215,.1),step(.36,ply)*step(ply,.62)); diffuseColor.rgb=c*(.5+.55*n+.45*f)*(1.-.45*smoothstep(.04,0.,abs(ply-.36))-.45*smoothstep(.04,0.,abs(ply-.62)));`,
+  })
+  // a teardrop, drawn in to the handle
+  const rim = (a: number) => { const c = Math.cos(a), k = c > 0 ? 1 - 0.3 * c * c * c : 1; return [c * 0.68, Math.sin(a) * 0.35 * k] }
   const pts: THREE.Vector3[] = []
-  for (let i = 0; i < 40; i++) { const a = (i / 40) * 6.283; pts.push(new THREE.Vector3(Math.cos(a) * 0.68, 0.03, Math.sin(a) * 0.33)) }
-  const hoop = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 90, 0.017, 9, true), wood)
-  const handle = new THREE.Mesh(new THREE.CapsuleGeometry(0.03, 0.36, 5, 12), wood); handle.rotation.z = Math.PI / 2; handle.position.set(0.9, 0.03, 0)
-  const l: number[] = [], P = (u: number, v: number) => { const a = u * 6.283, r = 1 - v * v * 0.75; return [Math.cos(a) * 0.68 * r, 0.03 - Math.sin(v * 1.5) * 0.2, Math.sin(a) * 0.33 * r] }
+  for (let i = 0; i < 48; i++) { const [x, z] = rim((i / 48) * 6.283); pts.push(new THREE.Vector3(x, 0.03, z)) }
+  const hoop = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 110, 0.0125, 10, true), grain('nethoop', 'vQ.x*9.'))
+  const prof = [[0.011, 0], [0.024, 0.02], [0.03, 0.07], [0.021, 0.15], [0.0235, 0.27], [0.031, 0.39], [0.027, 0.44], [0.001, 0.455]].map(([x, y]) => new THREE.Vector2(x, y))
+  const handle = new THREE.Mesh(new THREE.LatheGeometry(new THREE.SplineCurve(prof).getPoints(36), 18), grain('nethandle', 'vL.y*4.')); handle.rotation.z = -Math.PI / 2; handle.scale.z = 0.72; handle.position.set(0.672, 0.03, 0)
+  const l: number[] = [], P = (u: number, v: number) => { const a = u * 6.283, r = 1 - v * v * 0.75; const [x, z] = rim(a); return [x * r, 0.03 - Math.sin(v * 1.5) * 0.2, z * r] }
   for (let i = 0; i < 44; i++) for (let j = 0; j < 9; j++) { const u = (i + (j % 2) * 0.5) / 44, a = P(u, j / 9); l.push(...a, ...P(u + 0.5 / 44, (j + 1) / 9), ...a, ...P(u - 0.5 / 44, (j + 1) / 9)) }
   const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(l, 3))
-  g.add(hoop, handle, new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x1a2320 })))
+  g.add(hoop, handle, new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x141a17 })))
   g.traverse((o) => { o.castShadow = true })
   return g
 }

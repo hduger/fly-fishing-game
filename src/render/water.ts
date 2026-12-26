@@ -70,8 +70,20 @@ export class Water {
           vec3 big=wn(q0*st+uTime*vec2(.03,.01),.13)*w0+wn(q1*st+uTime*vec2(.03,.01),.13)*w1;
           vec3 mid=wn(q0*st,.43)*w0+wn(q1*st,.43)*w1;
           vec3 fin=wn(q0+uTime*.05,1.35)*w0+wn(q1+uTime*.05,1.35)*w1;
-          vec2 g=big.xy*mix(.05,.16,turb)+mid.xy*mix(.02,.2,turb)+fin.xy*mix(.012,.12,turb);
+          // breaths of wind ruffle some patches and leave others slick
+          float air=texture2D(tNoise,p*vec2(.009,.021)+uTime*vec2(-.0045,.002)).r, ruf=mix(.55,1.5,smoothstep(.36,.62,air));
+          vec2 g=big.xy*mix(.05,.15,turb)+mid.xy*mix(.022*ruf,.17,turb)+fin.xy*mix(.017*ruf,.1,turb);
+          // quick water stands in waves that hold their place while the river runs through them
+          float hold=smoothstep(.16,.55,turb)*smoothstep(.42,.62,texture2D(tNoise,p*vec2(.05,.09)+.3).g);
+          if(hold>.01){
+            // rounded humps about a forearm long, shoved out of line by the stones below, steeper on the upstream side
+            vec2 bumpy=texture2D(tNoise,p*vec2(.19,.13)).rg-.5; float t=uTime;
+            float a1=p.x*5.1+p.y*1.3+bumpy.x*13.+sin(t*1.7+p.y*2.)*.4, a2=p.x*3.7-p.y*2.9+bumpy.y*15.+sin(t*1.3-p.x)*.5, a3=p.x*9.7+p.y*4.3+bumpy.x*21.-t*1.1;
+            vec2 h=vec2(5.1,1.3)*cos(a1+.45*sin(a1))*.026+vec2(3.7,-2.9)*cos(a2+.45*sin(a2))*.026+vec2(9.7,4.3)*cos(a3)*.006;
+            g=mix(g,g*.62+h,hold);
+          }
           g*=mix(1.,.55,smoothstep(20.,110.,dist));
+          vec2 g0=g;
 
           for(int i=0;i<uRingN;i++){
             vec4 r=uRings[i]; vec2 dv=vW.xz-r.xy; float dd=length(dv);
@@ -82,36 +94,43 @@ export class Water {
 
           // what is under the surface, bent by it
           vec3 b0=wpos(suv,d0); float vd=max(-b0.y,0.);
-          // fine chop scrambles detail, so mostly the longer waves bend the view
-          vec2 gs=big.xy*.09+mid.xy*mix(.03,.1,turb)+fin.xy*mix(.0,.018,turb);
-          vec2 off=(gs+(g-(big.xy*mix(.05,.16,turb)+mid.xy*mix(.02,.2,turb)+fin.xy*mix(.012,.12,turb))*mix(1.,.55,smoothstep(20.,110.,dist))))*vec2(.4,.55)*min(vd*.3+.04,.3)/(1.+dist*.1);
+          // the long, smooth waves bend the view; fine chop would only scramble it
+          vec2 gs=(texture2D(tWN,q0*st*.21,3.5).xy*w0+texture2D(tWN,q1*st*.21,3.5).xy*w1)*mix(.075,.15,turb)+(g-g0);
+          vec2 off=gs*vec2(.42,.42)*min(vd*.3+.03,.27)/(1.+dist*.12);
           float d1=texture2D(tDepth,suv+off).r;
           vec2 ruv=d1<gl_FragCoord.z?suv:suv+off; d1=d1<gl_FragCoord.z?d0:d1;
           vec3 bot=wpos(ruv,d1); vec3 under=texture2D(tOpaque,ruv).rgb;
           float path=length(bot-vW); path=min(path,max(-bot.y,0.)*4.5);
           vec3 light=uAmb*.9+uSunCol*(.25+.5*max(uSunDir.y,0.));
           under*=exp(-path*uAbs);
-          under+=uScat*light*(1.-exp(-path*.17));
+          under+=uScat*light*(1.-exp(-path*.21));
 
-          // reflection; polarised glasses cut most of the glare close in
-          float fr=.02+.98*pow(1.-max(dot(N,V),0.),5.);
-          fr*=mix(.5,.94,smoothstep(9.,42.,dist));
+          // reflection; polarised glasses cut some of the glare close in, but each ripple still tips up some sky
+          vec3 Nr=normalize(vec3(g.x*1.5,1.,g.y*1.5));
+          float fr=.02+.98*pow(1.-max(dot(Nr,V),0.),5.);
+          fr*=mix(.5,1.,smoothstep(5.,34.,dist));
           vec2 rv=vR.xy/vR.w+g*vec2(.16,.34)*mix(1.,.45,smoothstep(8.,70.,dist));
-          vec3 refl=texture2D(tRefl,clamp(rv,.002,.998)).rgb;
+          vec3 refl=min(texture2D(tRefl,clamp(rv,.002,.998)).rgb,vec3(3.2));
           vec3 H=normalize(V+uSunDir);
-          float glint=pow(max(dot(normalize(vec3(g.x*1.7,1.,g.y*1.7)),H),0.),900.)*26.;
+          // the sun breaks into sparks, thick along the middle of its path and scattered at the edges
+          vec2 gg=g*1.25+fin.xy*.05*(1.-smoothstep(25.,80.,dist)); float hn=max(dot(normalize(vec3(gg.x,1.,gg.y)),H),0.);
+          float glint=pow(hn,340.)*.2+pow(max(dot(normalize(vec3(gg.x*1.5+fin.y*.06,1.,gg.y*1.5-fin.x*.06)),H),0.),2600.)*24.;
           vec3 col=mix(under,refl,clamp(fr,0.,1.))+uSunCol*glint*smoothstep(0.,.12,vd);
 
-          // foam rides the current and breaks up as it goes
-          vec2 fs=vec2(.6,1.05);
-          float f0=texture2D(tNoise,q0*fs*.55).g*.6+texture2D(tNoise,q0*fs*1.7).r*.4;
-          float f1=texture2D(tNoise,q1*fs*.55).g*.6+texture2D(tNoise,q1*fs*1.7).r*.4;
-          float fn=f0*w0+f1*w1;
-          float lace=texture2D(tNoise,q0*vec2(1.9,2.6)).b*w0+texture2D(tNoise,q1*vec2(1.9,2.6)).b*w1;
-          float foam=smoothstep(1.06-turb*.52,1.36-turb*.44,fn+.1+lace*.3);
-          foam+=smoothstep(.055,.0,vd)*.22*smoothstep(.35,.7,fn);
+          // foam: strings of bubbles drawn out along the current, tearing into lace as they go
+          float rush=max(turb,hold*.75*smoothstep(-.2,.9,-g.x*5.));
+          if(rush>.09||vd<.06){
+          vec2 fs=vec2(.13,.24);
+          float fn=(texture2D(tNoise,q0*fs).g*.6+texture2D(tNoise,q0*fs*2.9).r*.4)*w0+(texture2D(tNoise,q1*fs).g*.6+texture2D(tNoise,q1*fs*2.9).r*.4)*w1;
+          // bubbles gather into webs with clear holes between
+          float c0=texture2D(tNoise,q0*vec2(.42,.55)+g*.3).r, c1=texture2D(tNoise,q1*vec2(.42,.55)+g*.3).r;
+          float web=pow(1.-abs(c0*2.-1.),2.5)*w0+pow(1.-abs(c1*2.-1.),2.5)*w1;
+          float bub=texture2D(tNoise,q0*2.6).a*w0+texture2D(tNoise,q1*2.6).a*w1;
+          float foam=smoothstep(1.06-rush*.52,1.5-rush*.52,fn+web*.32)*(.45+.75*smoothstep(.3,.65,bub));
+          foam+=smoothstep(.05,.0,vd)*.3*smoothstep(.35,.7,fn);
           foam*=smoothstep(.0,.03,vd);
-          col=mix(col,(uAmb*.85+uSunCol*.62)*vec3(.93,.97,1.),clamp(foam,0.,1.)*.72);
+          col=mix(col,(uAmb*.85+uSunCol*.5)*vec3(.92,.96,1.),clamp(foam,0.,1.)*.62*max(smoothstep(.09,.16,rush),smoothstep(.06,.03,vd)));
+          }
 
           if(uReveal>.003){
             float sp=length(v), s=smoothstep(.12,1.35,sp);

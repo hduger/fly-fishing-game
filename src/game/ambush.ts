@@ -183,6 +183,9 @@ export class Ambush {
     b.root.position.set(x, Math.max(river.height(x, z), bear ? -0.42 : -0.24) + this.lift + thick * Math.sin(Math.min(s, 1.57)), z)
     b.root.rotation.set(s * this.side, Math.atan2(this.dir.y, -this.dir.x) + s * 0.35 * this.side, 0, 'YZX')
     b.root.updateMatrixWorld(true)
+    // stand on the soles, however the legs are bent
+    const plant = 1 - smooth(0, 0.5, s)
+    if (plant > 0) { b.root.position.y += (b.root.position.y - b.sole()) * plant; b.root.updateMatrixWorld(true) }
   }
 
   private look(a: Attack) {

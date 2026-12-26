@@ -86,13 +86,18 @@ const edge = (t: number, a: number, b: number) => Math.min(1, Math.pow(t / a, 0.
 function finGeos() {
   const top = (s: number) => at(TOP, s) * 0.95, bot = (s: number) => -at(BOT, s) * 0.95
   const dorsal = fin(18, (t) => { const s = lerp(0.415, 0.555, t); return { x: 0.5 - s, y: top(s), z: 0, dx: -0.55 - 0.45 * t, dy: 1, dz: 0, l: 0.103 * (1 - 0.5 * t) * (0.12 + 0.88 * edge(t, 0.22, 0.05)) } }, 0.3)
-  const tail = fin(26, (t) => { const k = t * 2 - 1, a = k * 0.66; return { x: 0.5 - 0.898, y: -k * 0.0385, z: 0, dx: -Math.cos(a), dy: -Math.sin(a) * 1.08, dz: 0, l: (0.092 + 0.05 * k * k) * (0.55 + 0.45 * Math.min(1, (1 - Math.abs(k)) / 0.1)) } })
+  const tail = fin(26, (t) => { const k = t * 2 - 1, a = k * 0.66; return { x: 0.5 - 0.898, y: -k * 0.0385, z: 0, dx: -Math.cos(a), dy: -Math.sin(a) * 1.08, dz: 0, l: (0.092 + 0.05 * k * k) * (0.5 + 0.5 * Math.pow(Math.min(1, (1 - Math.abs(k)) / 0.16), 0.6)) } })
   const adipose = fin(6, (t) => { const s = lerp(0.755, 0.785, t); return { x: 0.5 - s, y: top(s), z: 0, dx: -1.3, dy: 1, dz: 0, l: 0.034 * (0.35 + 0.65 * edge(t, 0.5, 0.2)) } }, 0.4)
   const anal = fin(12, (t) => { const s = lerp(0.685, 0.768, t); return { x: 0.5 - s, y: bot(s), z: 0, dx: -0.6 - 0.4 * t, dy: -1, dz: 0, l: 0.083 * (1 - 0.52 * t) * (0.15 + 0.85 * edge(t, 0.2, 0.05)) } }, 0.3)
   const pair: THREE.BufferGeometry[] = [anal]
   for (const z of [1, -1]) {
-    pair.push(fin(10, (t) => { const s = lerp(0.5, 0.532, t); return { x: 0.5 - s, y: bot(s) * 0.9, z: z * 0.02, dx: -1, dy: -0.62 + 0.3 * t, dz: z * (0.5 - 0.1 * t), l: 0.078 * (1 - 0.42 * t) * (0.2 + 0.8 * edge(t, 0.2, 0.08)) } }, 0.15))
-    pair.push(fin(12, (t) => { const s = 0.226 + 0.012 * t; return { x: 0.5 - s, y: bot(s) * (0.68 + 0.14 * t), z: z * 0.037, dx: -1, dy: -0.42 - 0.34 * t, dz: z * (0.62 - 0.2 * t), l: 0.112 * (1 - 0.45 * t) * (0.2 + 0.8 * edge(t, 0.16, 0.08)) } }, 0.12))
+    // pelvic and pectoral fins open like a fan from a narrow root, longest a little behind the front ray, with round tips
+    const fan = (s0: number, base: number, drop: number, out: number, L: number, from: number, to: number, y: (s: number) => number) => fin(16, (t) => {
+      const s = s0 + base * t, a = lerp(from, to, t), round = Math.pow(Math.sin(Math.PI * (0.2 + 0.74 * t)), 0.55)
+      return { x: 0.5 - s, y: y(s), z: z * drop, dx: -Math.cos(a), dy: -Math.sin(a), dz: z * out * (1 - 0.35 * t), l: L * (1 - 0.34 * t) * round }
+    }, 0.16)
+    pair.push(fan(0.505, 0.022, 0.018, 0.42, 0.082, 0.95, 0.2, (s) => bot(s) * 0.92))
+    pair.push(fan(0.226, 0.014, 0.037, 0.55, 0.118, 0.78, 0.12, (s) => bot(s) * 0.74))
   }
   return { upper: mergeGeometries([dorsal, tail, adipose]), lower: mergeGeometries(pair) }
 }
@@ -138,7 +143,9 @@ export interface SwimUniforms { uPhase: { value: number }; uAmp: { value: number
 let shared: { body: THREE.BufferGeometry; upper: THREE.BufferGeometry; lower: THREE.BufferGeometry; eye: THREE.BufferGeometry; eyeT: THREE.Texture } | null = null
 
 /** Water eats most of the light on a holding fish. Give some back so it can be spotted from the bank. */
-const LIFT = `outgoingLight*=1.+uLift*(.95*smoothstep(.02,-.3,vW.y)+1.1*smoothstep(-.4,-1.1,vW.y));
+const LIFT = `outgoingLight*=1.+uLift*(.3*smoothstep(.02,-.3,vW.y)+.7*smoothstep(-.4,-1.1,vW.y));
+  // seen from the bank a trout is a dim olive shape: the water takes the shine off its sides
+  { float sunk=smoothstep(.0,-.22,vW.y), lm=dot(outgoingLight,vec3(.35,.5,.15)); vec3 dim=mix(outgoingLight,lm*vec3(.98,.96,.6),.42); dim*=1./(1.+2.1*lm); outgoingLight=mix(outgoingLight,dim,sunk); }
   // a turning flank catches the light: brighter skin, not a new color, and only under water
   float fl=uFlash*smoothstep(-.12,-.45,vW.y); outgoingLight+=fl*(uSunCol*.5+uAmb*1.1)*(diffuseColor.rgb*1.25+.07);`
 
@@ -171,7 +178,7 @@ export class TroutModel {
       map: skin.map, bumpMap: skin.bump, bumpScale: 0.7, roughnessMap: skin.rough, roughness: 1, metalness: 0.12,
       clearcoat: 0.55, clearcoatRoughness: 0.22, envMap: env, envMapIntensity: 0.75, side: THREE.DoubleSide,
     }), 'body', jaw))
-    const through = 'outgoingLight+=diffuseColor.rgb*uSunCol*.22;'
+    const through = 'outgoingLight+=diffuseColor.rgb*(uSunCol*.3+uAmb*.12)*(.6+.8*smoothstep(.2,1.,vMapUv.y));'
     const f = (map: THREE.Texture) => new THREE.MeshStandardMaterial({ map, roughness: 0.42, side: THREE.DoubleSide, transparent: true, envMap: env, envMapIntensity: 0.4 })
     add(shared.upper, mk(f(skin.dorsal), 'fin', '', through))
     add(shared.lower, mk(f(skin.fin), 'fin2', 'transformed.z+=sign(position.z)*abs(position.z)*.35*sin(uTime*3.1+position.x*9.)*step(.03,abs(position.z));', through))

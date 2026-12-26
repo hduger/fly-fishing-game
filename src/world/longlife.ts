@@ -1,8 +1,9 @@
 import * as THREE from 'three'
 import type { Level } from '../render/scaler'
-import { rng, smooth } from './noise'
+import { clamp, rng, smooth } from './noise'
 import { weedAt } from './longland'
-import { barkTexture, broadleaf, bushKit, conifer, firTexture, grassKit, leafTexture, treeCards, treeMaterials, type TreeGeo } from './plants'
+import { U } from '../render/env'
+import { BROAD, KINDS, bushGeos, bushMaterial, canopyMap, grassGeo, grassMaterial, grove, treeCards, treeMaterials } from './foliage'
 import { zc, type River } from './river'
 import { boulder, driftLog, rockMaterial } from './rocks'
 
@@ -13,13 +14,13 @@ const CELL = 10, SIGHT = 62, NEAR = 36, MODELS = 26
 /** Ribbons of water weed, rooted at the origin and streaming downstream (+x). */
 function weedTuft(r: () => number) {
   const p: number[] = [], c: number[] = [], n: number[] = []
-  for (let i = 0; i < 14; i++) {
-    const z0 = (r() - 0.5) * 0.7, x0 = (r() - 0.5) * 0.5, l = 0.45 + r() * 0.75, h = 0.25 + r() * 0.5, w = 0.008 + r() * 0.012, sway = (r() - 0.5) * 0.35, tone = 0.7 + r() * 0.5
-    const at = (t: number, s: number) => { p.push(x0 + l * Math.pow(t, 1.35), h * Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.6), z0 + sway * t * t + Math.sin(t * 7 + i) * 0.03 + s * w * (1 - 0.6 * t)); const k = tone * (0.35 + 0.8 * t); c.push(k, k, k); n.push(-0.3, 1, s * 0.4) }
+  for (let i = 0; i < 26; i++) {
+    const z0 = (r() - 0.5) * 0.8, x0 = (r() - 0.5) * 0.5, l = 0.45 + r() * 0.75, h = 0.25 + r() * 0.5, w = 0.006 + r() * 0.01, sway = (r() - 0.5) * 0.35, tone = 0.7 + r() * 0.5
+    const at = (t: number, s: number) => { p.push(x0 + l * Math.pow(t, 1.35), h * Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.6), z0 + sway * t * t + Math.sin(t * 7 + i) * 0.03 + s * w * (1 - 0.6 * t)); c.push(tone, 0.35 + 0.65 * t, 1); n.push(-0.3, 1, s * 0.4) }
     for (let j = 0; j < 4; j++) { const a = j / 4, b = (j + 1) / 4; at(a, -1); at(a, 1); at(b, -1); at(a, 1); at(b, 1); at(b, -1) }
   }
   const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3))
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('lit', new THREE.Float32BufferAttribute(c, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3))
   return g
 }
 
@@ -27,25 +28,20 @@ function weedTuft(r: () => number) {
 export function buildLongLife(renderer: THREE.WebGLRenderer, river: River) {
   const { beat } = river, reach = beat.reach!, { land } = reach, N = river.noise
   const group = new THREE.Group(), r = rng(beat.seed * 77 + 5), ranch = land.woods === 'lodgepole', green = land.dry < 0
-  const fir = firTexture(), lf = leafTexture(), bark = barkTexture(false, ranch ? '#6b5442' : '#a39a8a'), white = barkTexture(true)
 
   // --- trees ---
-  // cottonwoods: tall, wide and grey-barked. Lodgepoles: thin, with a bare trunk below the crown.
-  const cotton = (seed: number, h: number, w: number): TreeGeo => ({ ...broadleaf(seed, h, w, 760), white: false })
-  const vars: TreeGeo[] = ranch
-    ? [conifer(1, 15, 1.9, 0.26), conifer(2, 17, 2.1, 0.32), conifer(3, 12, 1.9, 0.14), broadleaf(4, 10, 2.2, 640), broadleaf(5, 8, 2.5, 640)]
-    : [conifer(1, 15, 2.5), conifer(2, 18, 2.7), conifer(3, 12, 2.7), cotton(14, 14, 4.1), cotton(15, 12, 4.6)]
+  const vars = grove(land.woods)
   const tintOf = (broad: boolean) => {
     const c = new THREE.Color()
     if (!broad) { const v = 0.8 + r() * 0.5; return c.setRGB(v * (0.85 + r() * 0.3), v, v * (0.8 + r() * 0.3)) }
-    if (green) { const v = 0.85 + r() * 0.3; return c.setRGB(0.36 * v, (0.52 + r() * 0.08) * v, 0.11 * v) }
+    if (green) { const v = 0.85 + r() * 0.3; return c.setRGB(0.4 * v, (0.55 + r() * 0.08) * v, 0.15 * v) }
     const t = r()
-    return t < 0.66 ? c.setRGB(0.86, 0.52 + r() * 0.11, 0.05) : t < 0.94 ? c.setRGB(0.55, 0.52, 0.08) : c.setRGB(0.78, 0.36, 0.05)
+    return t < 0.7 ? c.setRGB(1.02, 0.7 + r() * 0.15, 0.09) : t < 0.975 ? c.setRGB(0.62, 0.58, 0.12) : c.setRGB(0.92, 0.46, 0.07)
   }
   const trees: Tree[] = []
   const plant = (x: number, z: number, broad: boolean, s: number, sink = 0.15) => {
     const y = river.height(x, z)
-    trees.push({ x, y: y - sink, z, s, v: broad ? 3 + Math.floor(r() * 2) : Math.floor(r() * 3), rot: r() * 6.283, tint: tintOf(broad), d: 0 })
+    trees.push({ x, y: y - sink, z, s, v: (broad ? BROAD : 0) + Math.floor(r() * (KINDS / 2)), rot: r() * 6.283, tint: tintOf(broad), d: 0 })
   }
   const span = reach.up + reach.down, ends = 300
   const along = () => -reach.up - ends + r() * (span + ends * 2)
@@ -55,7 +51,9 @@ export function buildLongLife(renderer: THREE.WebGLRenderer, river: River) {
     for (let i = 0; i < 40000 && trees.length < 9000; i++) {
       const x = along() * 1.25, side = r() < 0.62 ? -1 : 1, e = edge(x, side), nb = e + Math.pow(r(), 2.1) * 150
       if (N.at(x * 0.03, nb * 0.03) < -0.42 + 0.4 * (r() - 0.5)) continue
-      plant(x, zc(x) + side * (river.halfWidth(x) + nb), r() < 0.04, 0.72 + r() * 0.42)
+      // old stands and young ones, with saplings creeping out into the grass
+      const old = 0.5 + 0.9 * N.at(x * 0.022 + 40, nb * 0.02 + side * 9), young = smooth(16, 0, nb - e)
+      plant(x, zc(x) + side * (river.halfWidth(x) + nb), r() < 0.05 + 0.08 * young, (0.55 + 0.5 * clamp(old) + r() * 0.36) * (1 - 0.55 * young * r()))
     }
     // a few that got away: lone pines and aspen clumps out in the grass
     for (let i = 0; i < 26; i++) {
@@ -93,13 +91,13 @@ export function buildLongLife(renderer: THREE.WebGLRenderer, river: River) {
     if (river.height(x, n + zc(x)) > 0.2) plant(x, n + zc(x), !ranch || r() < 0.5, 0.32 + r() * 0.34)
   }
 
-  const mats = treeMaterials(vars, fir, lf, bark, white), { rt, material, uModel } = treeCards(renderer, vars, fir, lf, bark, white)
+  const mats = treeMaterials(vars), { material, uModel, dispose: dropCards } = treeCards(renderer, vars), shade = canopyMap(trees, vars, -reach.up - 260, reach.down + 260, -240, 200)
   const dummy = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0)
   const models = vars.map((v, i) => {
-    const leaf = new THREE.InstancedMesh(v.leaf, mats[i].leaf, MODELS), trunk = new THREE.InstancedMesh(v.trunk, mats[i].trunk, MODELS)
+    const leaf = new THREE.InstancedMesh(v.leaf, mats.of[i].leaf, MODELS), trunk = new THREE.InstancedMesh(v.trunk, mats.of[i].trunk, MODELS)
     leaf.setColorAt(0, new THREE.Color())
     for (const im of [leaf, trunk]) { im.castShadow = true; im.frustumCulled = false; im.count = 0; im.visible = false; group.add(im) }
-    trunk.receiveShadow = true
+    leaf.receiveShadow = trunk.receiveShadow = true
     return { leaf, trunk, d: [] as number[] }
   })
   const bg = new THREE.InstancedBufferGeometry(), pl = new THREE.PlaneGeometry(1, 1); pl.translate(0, 0.5, 0)
@@ -131,7 +129,7 @@ export function buildLongLife(renderer: THREE.WebGLRenderer, river: River) {
   const solid = () => { for (const m of models) { const n = m.d.filter((d) => d < level.trees).length; for (const im of [m.leaf, m.trunk]) { im.count = n; im.visible = n > 0 } } }
 
   // --- what grows and lies close by, a cell at a time ---
-  const { bush, bushM } = bushKit(r, lf), { gg, gm } = grassKit(r), stone = rockMaterial(), weed = weedTuft(r)
+  const bushM = bushMaterial(), gg = grassGeo(), gm = grassMaterial(), stone = rockMaterial(), weed = weedTuft(r)
   const big = [boulder(1, 9), boulder(2, 9), boulder(3, 9)], small = [boulder(1, 4), boulder(2, 4), boulder(3, 4)], rough = [boulder(1, 2), boulder(2, 2), boulder(3, 2)]
   interface Cell { group: THREE.Group; thin: { im: THREE.InstancedMesh; n: number; kind: 'grass' | 'bushes' }[]; stones: { im: THREE.InstancedMesh; v: number }[] }
   const cells = new Map<number, Cell>()
@@ -151,7 +149,7 @@ export function buildLongLife(renderer: THREE.WebGLRenderer, river: River) {
     const tufts: [THREE.Matrix4, THREE.Color][] = [], tall = ranch ? 1.12 : 1
     for (let t = 0, n = ranch ? 1350 : 900; t < n; t++) {
       const x = x0 + r() * CELL, side = r() < (ranch ? 0.42 : 0.55) ? -1 : 1, w = river.halfWidth(x)
-      const nb = side > 0 && !ranch ? 4.6 + Math.pow(r(), 1.4) * 13 : 0.35 + Math.pow(r(), 1.8) * (ranch ? 17 : 12), n2 = side * (w + nb), z = n2 + zc(x)
+      const nb = side > 0 && !ranch ? 4.6 + Math.pow(r(), 1.4) * 13 : 0.35 + (ranch ? Math.pow(r(), 2.3) * 32 : Math.pow(r(), 1.9) * 15), n2 = side * (w + nb), z = n2 + zc(x)
       if (side < 0 && nb > 3.4 && river.profile(x).cliff > 1) continue
       if (N.at(x * 0.25, n2 * 0.3 + 30) + (nb < 3 ? 0.4 : 0) < (ranch ? -0.35 : -0.12)) continue
       const s = (0.7 + r() * 1.05) * tall * (side > 0 && nb < 4 ? 0.62 : 1) // trodden down where people walk
@@ -166,7 +164,7 @@ export function buildLongLife(renderer: THREE.WebGLRenderer, river: River) {
     // weed: the same tufts, laid over by the current under the surface
     if (land.weed) {
       const l: [THREE.Matrix4, THREE.Color][] = []
-      for (let t = 0; t < 620; t++) {
+      for (let t = 0; t < 900; t++) {
         const x = x0 + r() * CELL, w = river.halfWidth(x), n = (r() * 2 - 1) * (w - 0.8), k = weedAt(river, x, n)
         if (r() > k * 0.75) continue
         const z = n + zc(x), d = -river.height(x, z), s = Math.min(1.5, d * 1.25) * (0.7 + r() * 0.5), g = 0.75 + r() * 0.5
@@ -184,13 +182,13 @@ export function buildLongLife(renderer: THREE.WebGLRenderer, river: River) {
     }
     function willow(x: number, z: number, s: number): [THREE.Matrix4, THREE.Color] {
       const g = r()
-      return [at(x, river.height(x, z) - 0.08, z, r() * 6.283, s * 1.25, s), green ? new THREE.Color(0.2 + r() * 0.08, 0.34 + r() * 0.06, 0.1) : g < 0.45 ? new THREE.Color(0.3 + r() * 0.1, 0.36, 0.09) : g < 0.85 ? new THREE.Color(0.64, 0.44, 0.07) : new THREE.Color(0.55, 0.17, 0.06)]
+      return [at(x, river.height(x, z) - 0.08, z, r() * 6.283, s * 1.25, s), green ? new THREE.Color(0.3 + r() * 0.1, 0.42 + r() * 0.08, 0.2) : g < 0.48 ? new THREE.Color(0.34 + r() * 0.14, 0.37 + r() * 0.05, 0.13) : g < 0.87 ? new THREE.Color(0.7, 0.5 + r() * 0.1, 0.11) : new THREE.Color(0.48, 0.15, 0.08)]
     }
     for (const o of reach.islands) for (let t = 0; t < 5; t++) {
       const x = x0 + r() * CELL, n = o.n + (r() * 2 - 1) * o.w * 0.7
       if (river.island(x, n) < 0.8 && Math.abs(x - o.x) < o.l) l.push(willow(x, n + zc(x), 0.5 + r() * 0.8))
     }
-    if (l.length) c.thin.push({ im: mesh(c, bush, bushM, l, true), n: l.length, kind: 'bushes' })
+    if (l.length) c.thin.push({ im: mesh(c, bushGeos()[((i % 3) + 3) % 3], bushM, l, true), n: l.length, kind: 'bushes' })
     // stones
     const pick = ((i % 3) + 3) % 3, s: [THREE.Matrix4][] = [], b: [THREE.Matrix4][] = []
     const turned = (x: number, y: number, z: number, k: number, flat: number): [THREE.Matrix4] => [new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler((r() - 0.5) * 0.4, r() * 6.283, (r() - 0.5) * 0.4)), new THREE.Vector3(k, k * flat, k * (0.8 + r() * 0.3)))]
@@ -199,7 +197,7 @@ export function buildLongLife(renderer: THREE.WebGLRenderer, river: River) {
       const n = deep ? (r() * 2 - 1) * w * 0.9 : side * (w + (r() - 0.45) * (side > 0 && !ranch ? 6 : 1.8)), z = n + zc(x), y = river.height(x, z)
       const k = deep ? 0.12 + Math.pow(r(), 3) * 0.3 : 0.08 + Math.pow(r(), 4) * (side > 0 ? 0.36 : 0.62)
       if (deep ? -y < k * 0.9 : Math.abs(y) > 1.4) continue
-      s.push(turned(x, y + k * 0.12, z, k, 0.6 + r() * 0.25))
+      s.push(turned(x, y - k * 0.02, z, k, 0.6 + r() * 0.25))
     }
     const wall = river.profile(x0 + CELL / 2).cliff
     for (let t = 0; t < wall * 0.7; t++) { // broken rock at the foot of a cliff
@@ -255,11 +253,10 @@ export function buildLongLife(renderer: THREE.WebGLRenderer, river: River) {
       for (const c of cells.values()) clear(c)
       for (const m of models) { m.leaf.dispose(); m.trunk.dispose() }
       logs.dispose()
-      for (const v of vars) { v.leaf.dispose(); v.trunk.dispose() }
-      for (const m of mats) { m.leaf.dispose(); m.trunk.dispose() }
-      for (const g of [bg, bush, gg, weed, log, ...big, ...small, ...rough]) g.dispose()
-      for (const m of [material, bushM, gm, stone, wood]) m.dispose()
-      rt.dispose(); for (const t of [fir, lf, bark, white]) t.dispose()
+      for (const g of [bg, weed, log, ...big, ...small, ...rough]) g.dispose()
+      for (const m of [bushM, gm, stone, wood]) m.dispose()
+      mats.dispose(); dropCards(); shade.dispose()
+      if (U.tCanopy.value === shade) U.tCanopy.value = null
     },
   }
 }

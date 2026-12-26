@@ -27,7 +27,19 @@ export const U = {
   tRockM: { value: null as THREE.Texture | null },
   tMoss: { value: null as THREE.Texture | null },
   tMossM: { value: null as THREE.Texture | null },
+  /** Where trees stand over the ground: how closed in it is, and how shaded. `uCanopy` places it on the map. */
+  tCanopy: { value: null as THREE.Texture | null },
+  uCanopy: { value: new THREE.Vector4() },
 }
+
+// Real shadows only reach so far from you. Let them fade out at the edge instead of ending in a line, and
+// remember in `gCover` how much they had to say, so shade from the tree map can take over beyond them.
+THREE.ShaderChunk.shadowmap_pars_fragment = 'float gCover=0.;\n' + THREE.ShaderChunk.shadowmap_pars_fragment.replaceAll('return mix( 1.0, shadow, shadowIntensity );', `
+  vec2 rim=abs(shadowCoord.xy-.5)*2.; float held=1.-smoothstep(.8,.99,max(rim.x,rim.y)); gCover=max(gCover,held); return mix(1.0,shadow,shadowIntensity*held);`)
+
+export const CANOPY_GLSL = /* glsl */ `
+uniform sampler2D tCanopy; uniform vec4 uCanopy;
+vec2 canopy(vec2 p){ vec2 u=(p-uCanopy.xy)*uCanopy.zw; vec2 e=smoothstep(vec2(0.),vec2(.02),u)*smoothstep(vec2(1.),vec2(.98),u); return texture2D(tCanopy,u).rg*e.x*e.y; }`
 
 export const ENV_GLSL = /* glsl */ `
 uniform float uTime,uFogD,uMist,uLite,uPhoto;
@@ -66,6 +78,8 @@ interface PatchOpts {
   normal?: string
   rough?: string
   light?: string
+  /** Stands on the ground under the trees, so it shares their shade. */
+  shade?: boolean
 }
 
 /** Adds shared haze, caustics and optional shader snippets to a built-in material. */
@@ -83,14 +97,21 @@ export function patch<T extends THREE.Material>(mat: T, o: PatchOpts): T {
         #endif
         vW=(modelMatrix*w4).xyz;`)
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vW;\n${ENV_GLSL}\n${o.fragPars ?? ''}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vW;\n${ENV_GLSL}\n${CANOPY_GLSL}\n${o.fragPars ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>\n${o.color ?? ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.rough ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${o.normal ?? ''}`)
       .replace('#include <opaque_fragment>', `
-        if(vW.y<0.){ float cd=smoothstep(0.,-.18,vW.y); outgoingLight*=mix(1.,.62+1.9*caustic(vW.xz+vW.y*.3),cd); }
         ${o.light ?? ''}
+        if(vW.y<0.){ float cd=smoothstep(0.,-.18,vW.y); outgoingLight*=mix(1.,.62+1.9*caustic(vW.xz+vW.y*.3),cd); }
+        ${o.shade ? 'if(vW.y>-1.6){ vec2 cs=canopy(vW.xz)*smoothstep(-1.5,-.1,vW.y); outgoingLight*=(1.-.5*cs.x)*(1.-.62*cs.y*(1.-gCover)); }' : ''}
         #include <opaque_fragment>`)
+      .replace('#include <alphatest_fragment>', `
+        #ifdef ALPHA_TO_COVERAGE
+          diffuseColor.a=clamp((diffuseColor.a-alphaTest)/max(fwidth(diffuseColor.a),1e-4)+.5,0.,1.); if(diffuseColor.a<.04) discard;
+        #else
+          #include <alphatest_fragment>
+        #endif`)
       .replace('#include <fog_fragment>', `gl_FragColor.rgb=aerial(gl_FragColor.rgb,vW);`)
   }
   mat.customProgramCacheKey = () => o.key

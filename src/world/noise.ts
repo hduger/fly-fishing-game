@@ -50,6 +50,20 @@ export class Noise {
     for (let i = 0; i < oct; i++) { s += a * this.at(x, y); x = x * 2.03 + 17.1; y = y * 2.03 + 9.7; a *= 0.5 }
     return s
   }
+  /**
+   * A mountain range in 0..1, for `x` and `y` in units of about one mountain. Spurs branch off the main ridges and
+   * fade out down in the valleys, and smaller ones only stand where bigger ones already do, as erosion leaves them.
+   */
+  range(x: number, y: number) {
+    const wx = x + 0.34 * this.at(x * 0.9 + 5.2, y * 0.9 + 1.3), wy = y + 0.34 * this.at(x * 0.9 + 9.7, y * 0.9 + 8.1)
+    let s = 0, a = 0.62, f = 1, on = 1, px = 0, py = 0
+    for (let i = 0; i < 6; i++) {
+      const u = wx * f + px, v = wy * f + py, r = 1 - Math.min(1, Math.abs(this.at(u, v)) * 1.25), q = r * r * (1.6 - 0.6 * r)
+      s += a * on * q
+      on = clamp(on * (0.25 + 1.05 * r)); a *= i ? 0.46 : 0.36; f *= 2.11; px += 17.3; py += 9.1
+    }
+    return clamp(s * 1.02)
+  }
   /** Ridged multifractal in 0..1, for mountains. */
   ridged(x: number, y: number, oct = 5) {
     let s = 0, a = 0.55, w = 1

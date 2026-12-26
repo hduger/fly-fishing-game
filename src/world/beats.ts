@@ -67,7 +67,7 @@ export const BEATS: Beat[] = [
     light: {
       sunAz: 62, sunEl: 27, sun: 0xffe3bd, sunI: 3.5, sky: 0xa9c4dd, ground: 0x5d5a40, ambI: 1.25,
       zenith: 0x3f74ad, horizon: 0xd9e2e2, fog: 0xb3c6d2, fogSun: 0xffe2b8, fogD: 0.0011,
-      mist: 0.7, clouds: 0.42, exposure: 1.2, absorb: [0.42, 0.15, 0.17], scatter: 0x1c5a50, aspen: 0.5,
+      mist: 0.7, clouds: 0.42, exposure: 1.42, absorb: [0.25, 0.125, 0.15], scatter: 0x24483f, aspen: 0.5,
     },
   },
   {
@@ -89,7 +89,7 @@ export const BEATS: Beat[] = [
     light: {
       sunAz: 128, sunEl: 52, sun: 0xfff3df, sunI: 4.1, sky: 0xb4d2f0, ground: 0x66684a, ambI: 1.35,
       zenith: 0x1f5da8, horizon: 0xbcd7e8, fog: 0xa7c4da, fogSun: 0xe8eef0, fogD: 0.0008,
-      mist: 0, clouds: 0.5, exposure: 0.9, absorb: [0.4, 0.115, 0.12], scatter: 0x186a62, aspen: 0.22,
+      mist: 0, clouds: 0.5, exposure: 1.24, absorb: [0.26, 0.105, 0.115], scatter: 0x21504e, aspen: 0.22,
     },
   },
   {
@@ -108,9 +108,9 @@ export const BEATS: Beat[] = [
     hatch: 'caddis', hatchNote: 'Caddis are skittering as the light drops.',
     nymph: 'larva', nymphNote: 'Green caddis larvae are washing off the stones.',
     light: {
-      sunAz: -46, sunEl: 11, sun: 0xffb46a, sunI: 3.7, sky: 0x9aa6cf, ground: 0x6b5140, ambI: 1.15,
+      sunAz: -46, sunEl: 11, sun: 0xffb46a, sunI: 3.7, sky: 0x9aa6cf, ground: 0x6b5140, ambI: 1.42,
       zenith: 0x36508c, horizon: 0xf4bd84, fog: 0xa99cae, fogSun: 0xffb673, fogD: 0.0013,
-      mist: 0.28, clouds: 0.6, exposure: 1.05, absorb: [0.36, 0.17, 0.21], scatter: 0x28534a, aspen: 0.36,
+      mist: 0.28, clouds: 0.6, exposure: 1.3, absorb: [0.23, 0.14, 0.18], scatter: 0x27423a, aspen: 0.36,
     },
   },
   ...SNAKE,

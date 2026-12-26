@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { SpeciesId } from './species'
-import { rng } from '../world/noise'
+import { clamp, rng } from '../world/noise'
 
 /*
  * Trout skin, painted onto a canvas. u runs nose (0) to tail (1), v runs back (0) to belly (1);
@@ -96,17 +96,17 @@ export function troutSkin(id: SpeciesId): Skin {
   for (let j = 0; j < H / sy; j++) for (let i = 0; i < W / sx; i++) {
     const x = i * sx + (j % 2) * sx * 0.5, y = j * sy
     if (x < HEAD + 14 - Math.abs(y - H * 0.5) * 0.12) continue
-    const v = y / H, lit = r()
+    const v = y / H, lit = r(), full = clamp((x - HEAD) / 110 + 0.25)
     const gg = bump.createLinearGradient(x - 7, 0, x + 7, 0)
     gg.addColorStop(0, '#5c5c5c'); gg.addColorStop(0.75, '#c4c4c4'); gg.addColorStop(1, '#6a6a6a')
-    bump.fillStyle = gg; bump.beginPath(); bump.ellipse(x, y, 7, 6.6, 0, 0, 7); bump.fill()
-    c.globalAlpha = 0.1 + 0.16 * lit * (v > 0.2 ? 1 : 0.5)
+    bump.globalAlpha = full; bump.fillStyle = gg; bump.beginPath(); bump.ellipse(x, y, 7, 6.6, 0, 0, 7); bump.fill()
+    c.globalAlpha = full * (0.1 + 0.16 * lit * (v > 0.2 ? 1 : 0.5))
     c.strokeStyle = v < 0.7 ? '#1c160a' : '#a89a78'; c.lineWidth = 1.2
     c.beginPath(); c.arc(x, y, 6.6, -1.15, 1.15); c.stroke()
-    c.globalAlpha = (0.05 + 0.2 * lit * lit) * (v > 0.22 && v < 0.85 ? 1 : 0.35)
+    c.globalAlpha = full * (0.05 + 0.2 * lit * lit) * (v > 0.22 && v < 0.85 ? 1 : 0.35)
     c.fillStyle = id === 'rainbow' ? '#f4f6f4' : '#ffeec0'; c.beginPath(); c.ellipse(x + 1, y, 3.6, 4.4, 0, 0, 7); c.fill()
   }
-  c.globalAlpha = 1
+  c.globalAlpha = bump.globalAlpha = 1
   // lateral line
   for (let x = HEAD + 10; x < W * 0.97; x += 13) { const y = H * (0.475 - 0.03 * Math.exp(-(x - HEAD) / 260)); soft(c, x, y, 4, '#2a2212', 0.3, 1.7); bump.fillStyle = '#333'; bump.fillRect(x - 3, y - 1.5, 6, 3) }
 
@@ -154,8 +154,9 @@ function head(c: C, b: C, id: SpeciesId, L: Look, r: () => number, HEAD: number)
   const g = c.createLinearGradient(0, 0, HEAD * 1.05, 0)
   g.addColorStop(0, L.head); g.addColorStop(0.7, L.head); g.addColorStop(1, 'rgba(0,0,0,0)')
   c.globalAlpha = 0.55; c.fillStyle = g; c.fillRect(0, 0, HEAD * 1.05, H * 0.4); c.globalAlpha = 1
-  soft(c, X(0.155), Y(0.5), 118, L.cheek, 0.7, 1.05)
-  soft(c, X(0.165), Y(0.44), 66, id === 'brown' ? '#d9b45e' : id === 'rainbow' ? '#d36a80' : id === 'brook' ? '#8c7a4e' : '#d2643e', 0.42, 1.2)
+  // the cheek is a blush broken up by bone and pigment, not one round patch
+  for (let i = 0; i < 90; i++) { const a = r() * 6.283, q = Math.sqrt(r()); soft(c, X(0.15 + Math.cos(a) * q * 0.042), Y(0.5 + Math.sin(a) * q * 0.17), 20 + r() * 34, L.cheek, 0.13 * (1.2 - 0.7 * q), 1.5) }
+  soft(c, X(0.165), Y(0.44), 66, id === 'brown' ? '#d9b45e' : id === 'rainbow' ? '#d36a80' : id === 'brook' ? '#8c7a4e' : '#d2643e', 0.2, 1.3)
   soft(c, X(0.14), Y(0.6), 60, '#f2e6c4', 0.18, 1.4)
   // gill cover: rear edge, then the preopercle in front of it
   const arc = (u: number, bow: number, v0: number, v1: number) => { c.beginPath(); b.beginPath(); for (let i = 0; i <= 24; i++) { const t = i / 24, x = X(u + bow * Math.sin(Math.PI * Math.min(1, t * 1.06))), y = Y(v0 + (v1 - v0) * t); c[i ? 'lineTo' : 'moveTo'](x, y); b[i ? 'lineTo' : 'moveTo'](x, y) } }
@@ -166,10 +167,14 @@ function head(c: C, b: C, id: SpeciesId, L: Look, r: () => number, HEAD: number)
   arc(0.124, 0.022, 0.34, 0.76); c.strokeStyle = 'rgba(20,14,6,.42)'; c.lineWidth = 5; c.stroke(); b.strokeStyle = '#3c3c3c'; b.lineWidth = 8; b.stroke()
   for (let i = 0; i < 4; i++) { c.strokeStyle = 'rgba(30,20,10,.25)'; c.lineWidth = 3; c.beginPath(); c.moveTo(X(0.15), Y(0.72 + i * 0.034)); c.quadraticCurveTo(X(0.18), Y(0.76 + i * 0.034), X(0.2), Y(0.73 + i * 0.034)); c.stroke() }
   if (id === 'brown') for (const [x, y] of scatter(12, 30, r, () => [X(0.12 + r() * 0.07), Y(0.36 + r() * 0.2)])) blob(c, x, y, 8, r, '#1b130a')
+  // plates of the gill cover, faintly fanned, with a bronze sheen and fine freckles
+  for (let i = 0; i < 34; i++) { const t = i / 34, y = 0.36 + 0.42 * t; c.strokeStyle = i % 2 ? 'rgba(255,238,200,.09)' : 'rgba(20,14,6,.12)'; c.lineWidth = 3 + r() * 5; c.beginPath(); c.moveTo(X(0.132 + r() * 0.01), Y(0.5 + (y - 0.5) * 0.5)); c.quadraticCurveTo(X(0.16), Y(0.5 + (y - 0.5) * 0.8), X(0.176 + 0.03 * Math.sin(Math.PI * t)), Y(y)); c.stroke() }
+  for (let i = 0; i < 520; i++) { const u = Math.pow(r(), 0.8) * 0.2, v = 0.04 + r() * 0.62; soft(c, X(u), Y(v), 2.5 + r() * 5, r() < 0.7 ? L.back : L.low, 0.32 * (1 - v)) }
+  for (let i = 0; i < 260; i++) soft(b, X(r() * 0.19), Y(0.04 + r() * 0.8), 5 + r() * 16, r() < 0.5 ? '#5a5a5a' : '#a6a6a6', 0.2)
   // pale lower jaw
   soft(c, X(0.055), Y(0.76), 96, id === 'brook' ? '#cfc6b0' : '#e9dcb8', 0.75, 1.25)
   // the slash that names the cutthroat
-  if (id === 'cutthroat') for (let i = 0; i < 12; i++) soft(c, X(0.06 + i * 0.0085), Y(0.845 + 0.02 * Math.sin(i * 0.4)), 24, '#d3301a', 0.6, 1.4)
+  if (id === 'cutthroat') for (let i = 0; i < 12; i++) soft(c, X(0.06 + i * 0.0085), Y(0.775 + 0.03 * Math.sin(i * 0.28)), 21, '#d8280f', 0.72, 1.6)
   // upper jaw plate and the mouth
   c.beginPath(); c.moveTo(X(0.02), Y(MOUTH - 0.05)); c.quadraticCurveTo(X(0.07), Y(MOUTH - 0.075), X(0.108), Y(MOUTH - 0.012)); c.quadraticCurveTo(X(0.112), Y(MOUTH + 0.02), X(0.1), Y(MOUTH + 0.022)); c.lineTo(X(0.01), Y(MOUTH)); c.closePath()
   c.fillStyle = L.cheek; c.globalAlpha = 0.55; c.fill(); c.globalAlpha = 1; c.strokeStyle = 'rgba(25,16,8,.5)'; c.lineWidth = 4; c.stroke()
@@ -193,11 +198,11 @@ function finTex(id: SpeciesId, dorsal: boolean, r: () => number) {
   c.fillStyle = g; c.fillRect(0, 0, w, h)
   // membrane thins toward the edge
   const thin = c.createLinearGradient(0, 0, 0, h)
-  thin.addColorStop(0, 'rgba(0,0,0,0)'); thin.addColorStop(0.3, 'rgba(0,0,0,.06)'); thin.addColorStop(1, 'rgba(0,0,0,.42)')
+  thin.addColorStop(0, 'rgba(0,0,0,0)'); thin.addColorStop(0.25, 'rgba(0,0,0,.12)'); thin.addColorStop(1, 'rgba(0,0,0,.6)')
   c.globalCompositeOperation = 'destination-out'; c.fillStyle = thin; c.fillRect(0, 0, w, h); c.globalCompositeOperation = 'source-over'
   for (let i = 0; i < 17; i++) {
     const x = ((i + 0.5) / 17) * w
-    c.globalAlpha = 0.6; c.strokeStyle = dorsal ? '#241c0e' : '#5a3416'; c.lineWidth = 7
+    c.globalAlpha = 0.72; c.strokeStyle = dorsal ? '#241c0e' : '#5a3416'; c.lineWidth = 7
     c.beginPath(); c.moveTo(x, h * 0.1); c.lineTo(x, h * 0.45); c.stroke()
     c.lineWidth = 3.2
     for (const s of [-1, 1]) { c.beginPath(); c.moveTo(x, h * 0.42); c.quadraticCurveTo(x + s * 3, h * 0.6, x + s * 7, h); c.stroke() }
@@ -209,8 +214,11 @@ function finTex(id: SpeciesId, dorsal: boolean, r: () => number) {
   if (!dorsal) {
     // leading edge: ivory on every char and trout, with the black bar behind it on brookies
     if (id === 'brook') { c.globalAlpha = 1; c.fillStyle = '#17110c'; c.fillRect(0, 0, 74, h); c.fillStyle = '#fbf6ea'; c.fillRect(0, 0, 44, h) }
-    else { c.globalAlpha = 0.7; c.fillStyle = '#f2e6c6'; c.fillRect(0, 0, 20, h) }
+    else { c.globalAlpha = 0.4; c.fillStyle = '#f2e6c6'; c.fillRect(0, 0, 11, h) }
   }
-  c.globalAlpha = 1
+  // the web between the rays is worn back and nicked at the edge
+  c.globalAlpha = 1; c.globalCompositeOperation = 'destination-out'
+  for (let i = 0; i < 17; i++) { const x = (i / 17) * w, d = h * (0.03 + Math.pow(r(), 3) * 0.16), k = 5 + r() * 8; c.beginPath(); c.moveTo(x - k, h); c.quadraticCurveTo(x, h - d * 1.6, x + k, h); c.fill() }
+  c.globalCompositeOperation = 'source-over'
   return c
 }

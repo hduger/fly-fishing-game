@@ -41,29 +41,29 @@ const BEAR: Plan = {
     tail1: [-0.95, 0.88, 0], tail2: [-1, 0.86, 0], tail3: [-1.03, 0.85, 0],
   },
   flesh: [
-    ['hips', [-0.62, 0.79, 0], [-0.2, 0.75, 0], 0.35, 0.37, 0.15, 0.92], ['chest', [-0.2, 0.75, 0], [0.34, 0.79, 0], 0.37, 0.34, 0.15, 0.9],
+    ['hips', [-0.62, 0.79, 0], [-0.2, 0.75, 0], 0.35, 0.37, 0.15, 0.92], ['chest', [-0.2, 0.75, 0], [0.34, 0.79, 0], 0.36, 0.33, 0.13, 0.86],
     ['chest', [0.18, 0.99, 0], [0.4, 1.02, 0], 0.17, 0.19, 0.16], // the hump
     ['neck', [0.42, 0.87, 0], [0.76, 0.93, 0], 0.28, 0.2, 0.14],
     ['head', [0.84, 0.965, 0], [0.96, 0.965, 0], 0.165, 0.125, 0.08], ['head', [0.86, 0.91, 0.085], [0.9, 0.91, 0.085], 0.085, 0.07, 0.07], ['head', [0.86, 0.91, -0.085], [0.9, 0.91, -0.085], 0.085, 0.07, 0.07],
     ['head', [1, 0.945, 0], [1.19, 0.915, 0], 0.08, 0.062, 0.07, 0.95],
     ['jaw', [0.9, 0.86, 0], [1.13, 0.785, 0], 0.075, 0.042, 0.035, 0.95],
     ['head', [0.8, 1.115, 0.125], [0.795, 1.135, 0.135], 0.052, 0.046, 0.035], ['head', [0.8, 1.115, -0.125], [0.795, 1.135, -0.135], 0.052, 0.046, 0.035],
-    ['armL', [0.34, 0.76, 0.18], [0.33, 0.44, 0.21], 0.19, 0.125, 0.1], ['foreL', [0.33, 0.44, 0.21], [0.34, 0.12, 0.21], 0.12, 0.09, 0.05], ['pawL', [0.35, 0.075, 0.21], [0.47, 0.055, 0.215], 0.085, 0.068, 0.04, 1.15],
-    ['legL', [-0.6, 0.72, 0.17], [-0.47, 0.42, 0.21], 0.25, 0.145, 0.1], ['shinL', [-0.47, 0.42, 0.21], [-0.6, 0.15, 0.21], 0.13, 0.088, 0.05], ['footL', [-0.61, 0.075, 0.21], [-0.41, 0.055, 0.215], 0.082, 0.07, 0.04, 1.1],
+    ['armL', [0.34, 0.76, 0.18], [0.33, 0.44, 0.21], 0.2, 0.125, 0.07], ['foreL', [0.33, 0.44, 0.21], [0.34, 0.12, 0.21], 0.12, 0.09, 0.05], ['pawL', [0.35, 0.075, 0.21], [0.47, 0.055, 0.215], 0.085, 0.068, 0.04, 1.15],
+    ['legL', [-0.6, 0.72, 0.17], [-0.47, 0.42, 0.21], 0.255, 0.145, 0.07], ['shinL', [-0.47, 0.42, 0.21], [-0.6, 0.15, 0.21], 0.13, 0.088, 0.05], ['footL', [-0.61, 0.075, 0.21], [-0.41, 0.055, 0.215], 0.082, 0.07, 0.04, 1.1],
     ['tail1', [-0.93, 0.86, 0], [-1, 0.82, 0], 0.06, 0.045, 0.06],
   ],
   mouth: [[0.93, 0.885, 0], [1.24, 0.84, 0], 0.022, 0.036],
   lo: [-1.15, -0.08, -0.48], hi: [1.35, 1.32, 0.48], step: 0.026, fur: 0.062, strands: 165,
-  eye: { from: [1.25, 1.06, 0.2], to: [0.93, 0.975, 0.045], r: 0.0165, iris: 0x4a2208, slit: false },
+  eye: { from: [1.25, 1.06, 0.2], to: [0.93, 0.975, 0.045], r: 0.0185, iris: 0x5a2c0c, slit: false },
   nose: { at: [1.236, 0.938, 0], s: [0.02, 0.023, 0.033] },
   teeth: { up: [1.165, 0.872, 0.036], down: [1.125, 0.815, 0.03], len: 0.052, r: 0.0105 },
   tongue: { a: [0.95, 0.858, 0], b: [1.12, 0.822, 0], r: 0.03 },
   claws: { n: 5, len: 0.085, r: 0.0095, color: 0x2b2018 },
   paint(p, n, N) {
     const v = N.fbm(p.x * 2.2 + 4, p.y * 2.2 + p.z * 2, 3)
-    let c = mix([0.085, 0.047, 0.025], [0.15, 0.088, 0.046], clamp(0.5 + v))
+    let c = mix([0.115, 0.066, 0.036], [0.21, 0.128, 0.07], clamp(0.5 + v))
     c = mix(c, [0.27, 0.185, 0.105], 0.7 * smooth(0.85, 1.15, p.y) * smooth(0.95, 0.5, p.x) * smooth(-0.5, 0.2, p.x)) // grizzled over the hump
-    c = mix(c, [0.045, 0.024, 0.013], smooth(0.5, 0.12, p.y)) // dark legs
+    c = mix(c, [0.06, 0.034, 0.02], smooth(0.5, 0.12, p.y)) // dark legs
     c = mix(c, [0.22, 0.145, 0.085], smooth(0.98, 1.1, p.x) * smooth(0.7, 0.8, p.y)) // pale muzzle
     c = mix(c, [0.03, 0.017, 0.012], 0.8 * ball(p, [1.0, 1, 0.07], 0.02, 0.05))
     let f = lerp(1, 0.3, smooth(0.86, 1.02, p.x) * smooth(0.65, 0.75, p.y)) * lerp(0.45, 1, smooth(0.05, 0.35, p.y))
@@ -80,36 +80,36 @@ const LION: Plan = {
     tail1: [-0.68, 0.66, 0], tail2: [-0.93, 0.42, 0], tail3: [-1.16, 0.25, 0],
   },
   flesh: [
-    ['hips', [-0.5, 0.6, 0], [-0.15, 0.585, 0], 0.16, 0.15, 0.1, 0.88], ['chest', [-0.15, 0.585, 0], [0.36, 0.58, 0], 0.15, 0.185, 0.1, 0.86],
-    ['chest', [0.32, 0.7, 0.05], [0.37, 0.7, 0.05], 0.075, 0.075, 0.08], ['chest', [0.32, 0.7, -0.05], [0.37, 0.7, -0.05], 0.075, 0.075, 0.08],
+    ['hips', [-0.5, 0.6, 0], [-0.15, 0.59, 0], 0.16, 0.145, 0.1, 0.8], ['chest', [-0.15, 0.59, 0], [0.33, 0.565, 0], 0.145, 0.185, 0.09, 0.68],
+    ['chest', [0.28, 0.72, 0.045], [0.36, 0.66, 0.07], 0.06, 0.07, 0.05], ['chest', [0.28, 0.72, -0.045], [0.36, 0.66, -0.07], 0.06, 0.07, 0.05], // shoulder blades
     ['neck', [0.38, 0.65, 0], [0.62, 0.77, 0], 0.15, 0.105, 0.1],
-    ['head', [0.67, 0.81, 0], [0.74, 0.812, 0], 0.103, 0.076, 0.05], ['head', [0.7, 0.77, 0.072], [0.715, 0.765, 0.072], 0.052, 0.042, 0.04], ['head', [0.7, 0.77, -0.072], [0.715, 0.765, -0.072], 0.052, 0.042, 0.04],
+    ['head', [0.65, 0.8, 0], [0.745, 0.803, 0], 0.092, 0.07, 0.05, 1.12], ['head', [0.69, 0.768, 0.07], [0.72, 0.762, 0.068], 0.05, 0.042, 0.04], ['head', [0.69, 0.768, -0.07], [0.72, 0.762, -0.068], 0.05, 0.042, 0.04],
     ['head', [0.79, 0.841, 0.03], [0.768, 0.858, 0.076], 0.02, 0.015, 0.018], ['head', [0.79, 0.841, -0.03], [0.768, 0.858, -0.076], 0.02, 0.015, 0.018], // brow, drawn down
-    ['head', [0.77, 0.815, 0], [0.852, 0.79, 0], 0.04, 0.026, 0.03], // bridge of the nose
-    ['head', [0.79, 0.765, 0.026], [0.85, 0.758, 0.024], 0.042, 0.035, 0.022], ['head', [0.79, 0.765, -0.026], [0.85, 0.758, -0.024], 0.042, 0.035, 0.022], // whisker pads
+    ['head', [0.765, 0.818, 0], [0.858, 0.79, 0], 0.041, 0.031, 0.03], // bridge of the nose
+    ['head', [0.79, 0.768, 0.022], [0.852, 0.762, 0.02], 0.038, 0.031, 0.02], ['head', [0.79, 0.768, -0.022], [0.852, 0.762, -0.02], 0.038, 0.031, 0.02], // whisker pads
     ['jaw', [0.7, 0.728, 0], [0.832, 0.664, 0], 0.05, 0.033, 0.022, 1.2],
-    ['head', [0.635, 0.885, 0.074], [0.612, 0.926, 0.094], 0.034, 0.027, 0.022], ['head', [0.635, 0.885, -0.074], [0.612, 0.926, -0.094], 0.034, 0.027, 0.022], // ears laid back
-    ['armL', [0.35, 0.58, 0.085], [0.31, 0.33, 0.105], 0.105, 0.064, 0.07], ['foreL', [0.31, 0.33, 0.105], [0.33, 0.08, 0.105], 0.057, 0.036, 0.03], ['pawL', [0.34, 0.04, 0.105], [0.405, 0.035, 0.107], 0.042, 0.04, 0.022, 1.15],
-    ['legL', [-0.48, 0.56, 0.08], [-0.35, 0.36, 0.105], 0.145, 0.082, 0.07], ['shinL', [-0.35, 0.36, 0.11], [-0.53, 0.21, 0.11], 0.07, 0.042, 0.035], ['footL', [-0.535, 0.2, 0.11], [-0.5, 0.05, 0.11], 0.04, 0.038, 0.025], ['footL', [-0.49, 0.042, 0.11], [-0.41, 0.038, 0.112], 0.045, 0.043, 0.025, 1.1],
+    ['head', [0.625, 0.865, 0.076], [0.59, 0.892, 0.1], 0.03, 0.02, 0.02], ['head', [0.625, 0.865, -0.076], [0.59, 0.892, -0.1], 0.03, 0.02, 0.02], // ears laid back
+    ['armL', [0.35, 0.59, 0.09], [0.31, 0.33, 0.108], 0.112, 0.066, 0.06], ['foreL', [0.31, 0.33, 0.108], [0.33, 0.1, 0.108], 0.058, 0.037, 0.03], ['pawL', [0.335, 0.055, 0.108], [0.42, 0.036, 0.11], 0.05, 0.05, 0.022, 1.3],
+    ['legL', [-0.48, 0.56, 0.08], [-0.35, 0.36, 0.105], 0.145, 0.082, 0.07], ['shinL', [-0.35, 0.36, 0.11], [-0.53, 0.21, 0.11], 0.07, 0.042, 0.035], ['footL', [-0.535, 0.2, 0.11], [-0.5, 0.05, 0.11], 0.04, 0.038, 0.025], ['footL', [-0.49, 0.045, 0.11], [-0.395, 0.036, 0.112], 0.048, 0.048, 0.025, 1.25],
     ['tail1', [-0.6, 0.66, 0], [-0.93, 0.42, 0], 0.05, 0.034, 0.06], ['tail2', [-0.93, 0.42, 0], [-1.16, 0.25, 0], 0.034, 0.03, 0.02], ['tail3', [-1.16, 0.25, 0], [-1.4, 0.26, 0], 0.03, 0.034, 0.02],
   ],
   mouth: [[0.735, 0.734, 0], [0.9, 0.704, 0], 0.013, 0.025],
-  lo: [-1.5, -0.06, -0.3], hi: [0.98, 1.04, 0.3], step: 0.0175, fur: 0.017, strands: 330,
-  eye: { from: [1.1, 0.85, 0.14], to: [0.76, 0.822, 0.047], r: 0.0155, iris: 0xb98d2c, slit: true },
-  nose: { at: [0.877, 0.792, 0], s: [0.009, 0.0105, 0.0205] },
+  lo: [-1.5, -0.06, -0.3], hi: [0.98, 1.04, 0.3], step: 0.0165, fur: 0.0095, strands: 430,
+  eye: { from: [1.1, 0.83, 0.075], to: [0.755, 0.819, 0.043], r: 0.0135, iris: 0x7d6a26, slit: true },
+  nose: { at: [0.884, 0.8, 0], s: [0.011, 0.0125, 0.02] },
   teeth: { up: [0.862, 0.735, 0.027], down: [0.838, 0.69, 0.023], len: 0.044, r: 0.0072 },
   tongue: { a: [0.75, 0.722, 0], b: [0.83, 0.698, 0], r: 0.021 },
   claws: { n: 4, len: 0.032, r: 0.005, color: 0xd9ccb0 },
   paint(p, n, N) {
     const v = N.fbm(p.x * 3 + 7, p.y * 3 + p.z * 3, 3)
-    let c = mix([0.43, 0.29, 0.165], [0.56, 0.4, 0.245], clamp(0.5 + v))
-    c = mix(c, [0.29, 0.18, 0.095], 0.6 * smooth(0.2, 0.9, n.y)) // darker down the back
-    const pale = [0.86, 0.8, 0.7]
-    c = mix(c, pale, 0.9 * Math.max(smooth(0.1, -0.75, n.y), 0.8 * smooth(0.5, 0.95, n.x) * smooth(0.42, 0.5, p.y) * smooth(0.68, 0.6, p.y)) * smooth(0.12, 0.4, p.y))
-    c = mix(c, pale, 0.9 * ball(p, [0.858, 0.75, 0.028], 0.034, 0.052)); c = mix(c, pale, 0.95 * ball(p, [0.82, 0.665, 0], 0.045, 0.085)); c = mix(c, pale, 0.7 * ball(p, [0.792, 0.856, 0.022], 0.008, 0.026))
-    c = mix(c, [0.03, 0.02, 0.015], 0.92 * ball(p, [0.818, 0.778, 0.066], 0.017, 0.034)) // dark patch either side of the nose
-    c = mix(c, [0.035, 0.022, 0.016], 0.9 * ball(p, [0.785, 0.824, 0.05], 0.019, 0.03)) // eye liner
-    c = mix(c, [0.06, 0.036, 0.025], smooth(0.9, 0.92, p.y) * smooth(0.612, 0.595, p.x)) // backs of the ears
+    let c = mix([0.33, 0.215, 0.12], [0.42, 0.285, 0.165], clamp(0.5 + v))
+    c = mix(c, [0.2, 0.12, 0.062], 0.65 * smooth(0.2, 0.9, n.y)) // darker down the back
+    const pale = [0.62, 0.545, 0.44]
+    c = mix(c, pale, 0.9 * Math.max(smooth(0.1, -0.75, n.y), 0.55 * smooth(0.6, 1, n.x) * smooth(0.42, 0.5, p.y) * smooth(0.66, 0.56, p.y) * smooth(0.09, 0.03, Math.abs(p.z))) * smooth(0.12, 0.4, p.y))
+    c = mix(c, pale, 0.9 * ball(p, [0.862, 0.752, 0.028], 0.026, 0.044)); c = mix(c, pale, 0.95 * ball(p, [0.82, 0.665, 0], 0.045, 0.085)); c = mix(c, pale, 0.7 * ball(p, [0.792, 0.856, 0.022], 0.008, 0.026))
+    c = mix(c, [0.03, 0.02, 0.015], 0.92 * ball(p, [0.818, 0.778, 0.066], 0.022, 0.046)) // dark patch either side of the nose
+    c = mix(c, [0.035, 0.022, 0.016], 0.9 * ball(p, [0.782, 0.818, 0.05], 0.02, 0.036)) // eye liner
+    c = mix(c, [0.06, 0.036, 0.025], smooth(0.87, 0.885, p.y) * smooth(0.6, 0.585, p.x)) // backs of the ears
     c = mix(c, [0.05, 0.028, 0.018], smooth(-1.24, -1.32, p.x)) // tail tip
     let f = lerp(1, 0.45, smooth(0.6, 0.78, p.x)) * lerp(0.6, 1, smooth(0.05, 0.3, p.y))
     f *= 1 - 0.5 * smooth(0.8, 0.87, p.x); if (p.x < -0.7) f *= 1.15
@@ -143,11 +143,11 @@ function furMaterial(plan: Plan, shells: boolean) {
       vec3 q=vL*${plan.strands.toFixed(1)}; q+=.6*sin(q.yzx*.9)+.3*sin(q.zxy*2.3); vec3 id=floor(q), f=fract(q)-.5; float rnd=h31(id);
       ${shells ? 'float len=.42+.58*rnd; if(vF<.04||vH>len||length(f)>.66*(1.-.8*vH/len)) discard;' : ''}
       float tuft=texture2D(tNoise,vL.xy*1.3+vL.z*.7).g;
-      float deep=mix(1.,mix(.34,1.22,vH),smoothstep(.02,.3,vF));
-      diffuseColor.rgb*=deep*(.78+.44*rnd)*(.72+.56*tuft);
+      float deep=mix(1.,mix(${plan.eye.slit ? '.74,1.08' : '.4,1.3'},vH),smoothstep(.02,.3,vF));
+      diffuseColor.rgb*=deep*(${plan.eye.slit ? '.9+.2' : '.72+.56'}*rnd)*(${plan.eye.slit ? '.86+.28' : '.66+.68'}*tuft);${plan.eye.slit ? '' : ' diffuseColor.rgb+=vec3(.075,.052,.03)*vH*vH*step(.62,rnd)*smoothstep(.3,.7,vF);'}
     }`,
     rough: 'roughnessFactor=mix(.32,roughnessFactor,smoothstep(.0,.15,vF));',
-    light: 'outgoingLight+=diffuseColor.rgb*uAmb*.55;', // you usually see it against the light, and fur glows a little
+    light: 'outgoingLight+=diffuseColor.rgb*uAmb*.55; outgoingLight+=diffuseColor.rgb*uSunCol*pow(1.-clamp(dot(normalize(vNormal),normalize(vViewPosition)),0.,1.),3.)*.28*vH;', // you usually see it against the light, and fur glows a little
   })
 }
 
@@ -162,6 +162,7 @@ export class Beast {
   private bones = {} as Record<Bone, THREE.Bone>
   private rest = {} as Record<Bone, THREE.Vector3>
   private headAt = new THREE.Vector3()
+  private toes: { bone: Bone; at: THREE.Vector3; r: number }[] = []
 
   constructor(readonly id: BeastId) {
     const plan = PLANS[id], joints = {} as Record<Bone, V3>
@@ -217,6 +218,7 @@ export class Beast {
       this.root.add(m)
     }
     this.details(plan, flesh, joints)
+    for (const n of ['pawL', 'pawR', 'footL', 'footR'] as Bone[]) { const [, , b, , r] = plan.flesh.filter((f) => f[0] === n.replace('R', 'L')).at(-1)!, s = n.endsWith('R') ? -1 : 1; this.toes.push({ bone: n, at: new THREE.Vector3(b[0], b[1], b[2] * s).sub(new THREE.Vector3(...joints[n])), r: r * 0.85 }) }
     this.headAt.set(plan.eye.to[0], plan.eye.to[1], 0).sub(new THREE.Vector3(...joints.head))
     this.root.visible = false
   }
@@ -224,14 +226,14 @@ export class Beast {
   private details(plan: Plan, flesh: Flesh, joints: Record<Bone, V3>) {
     const mat = (color: number, roughness: number, metalness = 0) => patch(new THREE.MeshPhysicalMaterial({ color, roughness, metalness, clearcoat: roughness < 0.4 ? 1 : 0, clearcoatRoughness: 0.1 }), { key: 'beast' })
     const put = (bone: Bone, g: THREE.BufferGeometry, m: THREE.Material, at: THREE.Vector3) => { const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.position.copy(at).sub(new THREE.Vector3(...joints[bone])); this.bones[bone].add(o); return o }
-    const black = mat(0x080605, 0.16), snout = mat(plan.eye.slit ? 0x7a4238 : 0x0b0908, 0.5), iris = mat(plan.eye.iris, 0.15), ivory = mat(0xe9dcbc, 0.3), pink = mat(0x8c4a4a, 0.35), horn = mat(plan.claws.color, 0.35)
+    const black = mat(0x080605, 0.16), snout = mat(plan.eye.slit ? 0x3a1f1b : 0x0b0908, 0.5), iris = mat(plan.eye.iris, 0.15), ivory = mat(0xe9dcbc, 0.3), pink = mat(0x8c4a4a, 0.35), horn = mat(plan.claws.color, 0.35)
     const up = new THREE.Vector3(0, 1, 0), e = plan.eye
     for (const s of [1, -1]) {
       const at = flesh.hit([e.from[0], e.from[1], e.from[2] * s], [e.to[0], e.to[1], e.to[2] * s]), out = new THREE.Vector3(e.from[0] - e.to[0], e.from[1] - e.to[1], (e.from[2] - e.to[2]) * s).normalize()
       const eye = put('head', new THREE.SphereGeometry(e.r, 20, 14), iris, at.clone().addScaledVector(out, -e.r * (e.slit ? 0.45 : 0.35)))
       // the pupil sits on the front of the eye, looking where the animal looks
-      const fwd = new THREE.Vector3(1, e.slit ? -0.1 : 0, (e.slit ? 0.2 : 0.42) * s).normalize(), pupil = new THREE.Mesh(new THREE.SphereGeometry(e.r * (e.slit ? 0.4 : 0.62), 12, 10), black)
-      pupil.position.copy(fwd).multiplyScalar(e.r * (e.slit ? 0.74 : 0.52)); eye.add(pupil)
+      const fwd = new THREE.Vector3(1, e.slit ? -0.1 : 0, (e.slit ? 0.2 : 0.42) * s).normalize(), pupil = new THREE.Mesh(new THREE.SphereGeometry(e.r * (e.slit ? 0.52 : 0.62), 12, 10), black)
+      pupil.position.copy(fwd).multiplyScalar(e.r * (e.slit ? 0.62 : 0.52)); eye.add(pupil)
       // canines, then a row of small teeth behind
       const tooth = (bone: Bone, x: number, y: number, z: number, len: number, r: number, dir: number) => { const g = new THREE.ConeGeometry(r, len, 9); g.translate(0, len * 0.42, 0); const o = put(bone, g, ivory, new THREE.Vector3(x, y, z)); o.rotation.set(0, 0, dir > 0 ? 0.12 : Math.PI + 0.12) }
       const t = plan.teeth
@@ -260,6 +262,9 @@ export class Beast {
   /** World position of the face, for the camera to stare at. */
   face(out: THREE.Vector3) { return this.bones.head.localToWorld(out.copy(this.headAt)) }
 
+  /** Height of the lowest sole, in the world, as it is posed now. */
+  sole() { const v = new THREE.Vector3(); return Math.min(...this.toes.map((t) => this.bones[t.bone].localToWorld(v.copy(t.at)).y - t.r)) }
+
   pose(p: Pose) {
     const { bones: b, rest } = this, bear = this.id === 'bear'
     const set = (n: Bone, z: number, x = 0, y = 0) => { b[n].rotation.set(x, y, z); b[n].position.copy(rest[n]) }
@@ -268,8 +273,8 @@ export class Beast {
     set('hips', p.rear - 0.12 * p.crouch - flex * 0.6); b.hips.position.y -= (bear ? 0.2 : 0.17) * p.crouch - 0.05 * st * s(g * 2)
     b.hips.position.x -= p.rear * 0.12
     set('chest', flex + 0.1 * p.rear + 0.05 * p.crouch, 0, p.turn * 0.25)
-    set('neck', -0.32 * p.rear + 0.16 * p.crouch + p.look * 0.5 - flex * 0.6 - 0.5 * p.limp, 0, p.turn * 0.35)
-    set('head', -0.42 * p.rear + 0.05 * p.crouch + p.look * 0.5 + 0.16 * p.jaw - flex * 0.4 - 0.2 * p.limp, 0.12 * s(g * 0.5) * st, p.turn * 0.4)
+    set('neck', -0.32 * p.rear - (bear ? -0.16 : 0.34) * p.crouch + p.look * 0.5 - flex * 0.6 - 0.5 * p.limp, 0, p.turn * 0.35)
+    set('head', -0.42 * p.rear + (bear ? 0.05 : 0.3) * p.crouch + p.look * 0.5 + 0.16 * p.jaw - flex * 0.4 - 0.2 * p.limp, 0.12 * s(g * 0.5) * st, p.turn * 0.4)
     set('jaw', 0.34 - 0.62 * p.jaw) // it was sculpted half open
     for (const [side, ph] of [['L', 0], ['R', 0.55]] as const) {
       const sw = side === 'R' ? p.swipe : 0, sg = side === 'L' ? 1 : -1

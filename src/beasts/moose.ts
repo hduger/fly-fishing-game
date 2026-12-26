@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { U, patch } from '../render/env'
 import type { Herd, Moose, MooseKind } from '../world/herd'
 import { Noise, clamp, lerp, smooth } from '../world/noise'
@@ -28,15 +29,17 @@ function flesh(kind: MooseKind): Part[] {
   const calf = kind === 'calf', f = calf ? 0.86 : 1, m = calf ? 0.72 : 1, bell = kind === 'bull' ? 1 : 0.55
   const nx = (x: number) => 1.2 + (x - 1.2) * m, ny = (y: number) => 1.7 + (y - 1.7) * m
   const parts: Part[] = [
-    ['hips', [-0.74, 1.42, 0], [-0.2, 1.38, 0], 0.26 * f, 0.33 * f, 0.18, 0.8], ['chest', [-0.2, 1.38, 0], [0.4, 1.4, 0], 0.33 * f, 0.35 * f, 0.18, 0.76],
-    ['chest', [0.12, 1.68, 0], [0.4, 1.76, 0], 0.13 * f, 0.17 * f, 0.22, 0.66], // the hump
-    ['chest', [0.42, 1.28, 0], [0.6, 1.34, 0], 0.24 * f, 0.2 * f, 0.2, 0.75],
+    ['hips', [-0.74, 1.42, 0], [-0.2, 1.38, 0], 0.26 * f, 0.33 * f, 0.18, 0.8], ['chest', [-0.2, 1.38, 0], [0.4, 1.4, 0], 0.33 * f, 0.38 * f, 0.18, 0.72],
+    ['chest', [0.08, 1.74, 0], [0.4, 1.87, 0], 0.13 * f, 0.18 * f, 0.24, 0.6], // the hump
+    ['chest', [0.42, 1.2, 0], [0.62, 1.34, 0], 0.27 * f, 0.22 * f, 0.2, 0.7],
     ['hips', [-0.98, 1.46, 0], [-1.05, 1.32, 0], 0.07, 0.035, 0.08],
     ['neck', [0.55, 1.54, 0], [1.05, 1.7, 0], 0.25 * f, 0.16 * f, 0.16, 0.66], ['neck', [0.62, 1.4, 0], [1, 1.55, 0], 0.14 * f, 0.1 * f, 0.14, 0.6],
     ['head', [1.1, 1.74, 0], [1.28, 1.7, 0], 0.135, 0.12, 0.09, 0.9],
-    ['head', [1.26, 1.69, 0], [nx(1.72), ny(1.47), 0], 0.112, 0.1, 0.08, 0.8], ['head', [nx(1.7), ny(1.5), 0], [nx(1.84), ny(1.36), 0], 0.108, 0.1, 0.07, 0.9], // the long nose, drooping at the end
-    ['head', [1.2, 1.6, 0], [nx(1.68), ny(1.32), 0], 0.085, 0.055, 0.06, 0.8],
-    ['earL', [1.05, 1.84, 0.1], [0.98, 1.95, 0.24], 0.042, 0.05, 0.03], ['earL', [0.98, 1.95, 0.24], [0.95, 2.02, 0.32], 0.05, 0.02, 0.03],
+    ['head', [1.26, 1.7, 0], [nx(1.62), ny(1.55), 0], 0.112, 0.088, 0.08, 0.74], ['head', [nx(1.62), ny(1.55), 0], [nx(1.82), ny(1.44), 0], 0.092, 0.122, 0.08, 0.86], ['head', [nx(1.84), ny(1.43), 0], [nx(1.9), ny(1.32), 0], 0.112, 0.072, 0.06, 0.9], // the long nose: narrow, then swelling to a lip that hangs over
+    ['head', [nx(1.88), ny(1.44), 0.062 * m], [nx(1.92), ny(1.41), 0.066 * m], 0.034, 0.028, 0.03], ['head', [nx(1.88), ny(1.44), -0.062 * m], [nx(1.92), ny(1.41), -0.066 * m], 0.034, 0.028, 0.03], // nostrils
+    ['head', [1.2, 1.6, 0], [nx(1.7), ny(1.3), 0], 0.088, 0.048, 0.05, 0.78],
+    ['head', [1.2, 1.79, 0.075], [1.31, 1.775, 0.085], 0.034, 0.028, 0.04], ['head', [1.2, 1.79, -0.075], [1.31, 1.775, -0.085], 0.034, 0.028, 0.04], // brows
+    ['earL', [1.05, 1.84, 0.1], [0.98, 1.96, 0.22], 0.036, 0.056, 0.03], ['earL', [0.98, 1.96, 0.22], [0.94, 2.09, 0.33], 0.056, 0.016, 0.03],
     ['armL', [0.43, 1.28, 0.14], [0.5, 0.68, 0.17], 0.18 * f, 0.075, 0.1], ['foreL', [0.5, 0.66, 0.17], [0.49, 0.18, 0.17], 0.068, 0.046, 0.04], ['pawL', [0.49, 0.14, 0.17], [0.54, 0.05, 0.17], 0.052, 0.062, 0.04],
     ['legL', [-0.76, 1.3, 0.13], [-0.6, 0.98, 0.17], 0.235 * f, 0.15 * f, 0.12], ['shinL', [-0.6, 0.98, 0.17], [-0.91, 0.65, 0.17], 0.14 * f, 0.072, 0.07], ['footL', [-0.92, 0.63, 0.17], [-0.85, 0.18, 0.17], 0.066, 0.046, 0.04], ['footL', [-0.84, 0.14, 0.17], [-0.79, 0.05, 0.17], 0.052, 0.062, 0.04],
   ]
@@ -47,10 +50,12 @@ function flesh(kind: MooseKind): Part[] {
 const mix = (a: number[], b: number[], t: number) => a.map((v, i) => lerp(v, b[i], t))
 function paint(kind: MooseKind, p: THREE.Vector3, n: THREE.Vector3, N: Noise) {
   const v = clamp(0.5 + N.fbm(p.x * 2.4 + 4, p.y * 2.4 + p.z * 2, 3)), calf = kind === 'calf'
-  let c = calf ? mix([0.25, 0.125, 0.055], [0.36, 0.2, 0.1], v) : kind === 'bull' ? mix([0.05, 0.03, 0.02], [0.1, 0.063, 0.04], v) : mix([0.085, 0.052, 0.032], [0.15, 0.1, 0.064], v)
-  c = mix(c, calf ? [0.42, 0.27, 0.15] : [0.2, 0.135, 0.085], 0.6 * smooth(0.55, 1, n.y) * smooth(1.3, 1.6, p.y)) // sun-bleached along the back
+  let c = calf ? mix([0.16, 0.088, 0.048], [0.25, 0.15, 0.086], v) : kind === 'bull' ? mix([0.05, 0.03, 0.02], [0.1, 0.063, 0.04], v) : mix([0.062, 0.039, 0.026], [0.112, 0.075, 0.05], v)
+  c = mix(c, calf ? [0.31, 0.21, 0.125] : [0.16, 0.112, 0.074], 0.55 * smooth(0.55, 1, n.y) * smooth(1.3, 1.6, p.y)) // sun-bleached along the back
   if (!calf) c = mix(c, [0.26, 0.21, 0.165], 0.85 * smooth(0.95, 0.6, p.y)) // pale stockings
   c = mix(c, calf ? [0.1, 0.06, 0.04] : [0.17, 0.125, 0.095], 0.7 * smooth(1.48, 1.72, p.x)) // muzzle
+  const no = Math.hypot(p.x - (1.2 + 0.735 * (calf ? 0.72 : 1)), p.y - (1.7 - 0.285 * (calf ? 0.72 : 1)), (Math.abs(p.z) - 0.075 * (calf ? 0.72 : 1)) * 1.2)
+  c = mix(c, [0.012, 0.008, 0.007], 0.95 * (1 - smooth(0.018, 0.04, no)))
   c = mix(c, [0.015, 0.011, 0.01], Math.max(smooth(0.085, 0.06, p.y), 0.9 * (1 - smooth(0.02, 0.045, Math.hypot(p.x - 1.3, p.y - 1.755, Math.abs(p.z) - 0.1))))) // hooves and eyes
   return c
 }
@@ -59,10 +64,26 @@ function paint(kind: MooseKind, p: THREE.Vector3, n: THREE.Vector3, N: Noise) {
 function antler() {
   // a beam, a forked brow tine pointing forward, then a long palm: short points along the front, smooth behind
   const o = [[0, 0.04], [0.2, 0.05], [0.23, 0.2], [0.15, 0.41], [0.27, 0.3], [0.35, 0.45], [0.35, 0.22], [0.4, 0.09], [0.55, 0.17], [0.66, 0.33], [0.68, 0.17], [0.8, 0.12], [0.94, 0.22], [0.89, 0.04], [0.95, -0.08], [1.1, -0.06], [0.99, -0.2], [0.98, -0.32], [1.11, -0.4], [0.95, -0.43], [0.89, -0.54], [0.96, -0.69], [0.8, -0.61], [0.66, -0.57], [0.5, -0.43], [0.36, -0.24], [0.2, -0.06], [0, -0.04]]
-  const g = new THREE.ExtrudeGeometry(new THREE.Shape(o.map(([u, v]) => new THREE.Vector2(u, v))), { depth: 0.03, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 1 })
-  const p = g.attributes.position
-  for (let i = 0; i < p.count; i++) { const u = p.getX(i), v = p.getY(i), w = p.getZ(i); p.setXYZ(i, v - 0.12 * u, 0.1 * u + 0.5 * u * u + 0.35 * v * v + w, u * 0.86) }
-  g.computeVertexNormals()
+  const line = new THREE.SplineCurve(o.map(([u, v]) => new THREE.Vector2(u, v))).getPoints(o.length * 4)
+  const T = THREE.ShapeUtils.triangulateShape(line, []), pos: number[] = []
+  // cut fine enough to bend, then scooped like a cupped hand
+  const cut = (a: THREE.Vector2, b: THREE.Vector2, c: THREE.Vector2, n: number): void => {
+    const ab = a.distanceTo(b), bc = b.distanceTo(c), ca = c.distanceTo(a), l = Math.max(ab, bc, ca)
+    if (l > 0.09 && n < 9) { const mid = (p: THREE.Vector2, q: THREE.Vector2) => p.clone().add(q).multiplyScalar(0.5); if (l === ab) { const m = mid(a, b); cut(a, m, c, n + 1); cut(m, b, c, n + 1) } else if (l === bc) { const m = mid(b, c); cut(a, b, m, n + 1); cut(a, m, c, n + 1) } else { const m = mid(c, a); cut(a, b, m, n + 1); cut(m, b, c, n + 1) } return }
+    pos.push(a.x, a.y, 0, b.x, b.y, 0, c.x, c.y, 0)
+  }
+  for (const [a, b, c] of T) cut(line[a], line[b], line[c], 0)
+  const rim = (u: number, v: number) => { let d = 9; for (let i = 0; i < line.length; i++) { const a = line[i], b = line[(i + 1) % line.length], ex = b.x - a.x, ey = b.y - a.y, t = clamp(((u - a.x) * ex + (v - a.y) * ey) / (ex * ex + ey * ey || 1)); d = Math.min(d, Math.hypot(u - a.x - ex * t, v - a.y - ey * t)) } return d }
+  const all: number[] = [], shade: number[] = []
+  for (const side of [1, -1]) for (let i = 0; i < pos.length; i += 9) for (const k of side > 0 ? [0, 3, 6] : [0, 6, 3]) {
+    const u = pos[i + k], v = pos[i + k + 1], d = rim(u, v), w = side * 0.034 * Math.sqrt(Math.min(1, d / 0.05)) * (1.25 - 0.5 * clamp(u))
+    // tines sweep up and in at their tips
+    const lift = 0.1 * u + 0.62 * u * u + 0.75 * Math.pow(Math.max(0, Math.abs(v + 0.1) - 0.12), 1.6)
+    all.push(v - 0.12 * u, lift + w, u * 0.82)
+    const t = 0.62 + 0.38 * smooth(0, 0.06, d), tip = 1 + 0.5 * (1 - smooth(0.01, 0.05, d)) * smooth(0.5, 1, u); shade.push(0.3 * t * tip, 0.215 * t * tip, 0.15 * t * tip)
+  }
+  const flat = new THREE.BufferGeometry(); flat.setAttribute('position', new THREE.Float32BufferAttribute(all, 3)); flat.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3))
+  const g = mergeVertices(flat, 1e-3); g.computeVertexNormals()
   return g
 }
 
@@ -93,7 +114,7 @@ function sculpture(kind: MooseKind): Sculpture {
 
 const hide = () => patch(new THREE.MeshStandardMaterial({ roughness: 0.8, vertexColors: true }), {
   key: 'moose', vertPars: 'varying vec3 vL;', vert: 'vL=position;', fragPars: 'varying vec3 vL;',
-  color: 'diffuseColor.rgb*=.62+.5*texture2D(tNoise,vec2(vL.x*2.6+vL.z,vL.y*.8)).g+.3*texture2D(tNoise,vL.xy*vec2(7.,2.)).r;',
+  color: 'diffuseColor.rgb*=.62+.5*texture2D(tNoise,vec2(vL.x*1.9+vL.z*1.3,vL.y*1.1)).g+.42*texture2D(tNoise,vec2(vL.x*5.+vL.y*2.2,vL.y*2.6-vL.x*1.5)+vL.z).r;',
   light: 'outgoingLight+=diffuseColor.rgb*uAmb*.4;',
 })
 
@@ -105,7 +126,7 @@ class Body {
   private ear = Math.random() * 9
   private mesh: THREE.SkinnedMesh
 
-  constructor(readonly m: Moose, skinM: THREE.Material, horn: { g: THREE.BufferGeometry; m: THREE.Material }, shade: { g: THREE.BufferGeometry; m: THREE.Material }) {
+  constructor(readonly m: Moose, skinM: THREE.Material, horn: { g: THREE.BufferGeometry; m: THREE.Material }, eye: { g: THREE.BufferGeometry; m: THREE.Material }, shade: { g: THREE.BufferGeometry; m: THREE.Material }) {
     const joints = {} as Record<Bone, V3>
     for (const [n, p] of Object.entries(JOINTS) as [Bone, V3][]) { joints[n] = p; if (/L$/.test(n)) joints[mirror(n)] = [p[0], p[1], -p[2]] }
     const list = BONES.map((n) => (this.bones[n] = new THREE.Bone()))
@@ -120,8 +141,9 @@ class Body {
     this.mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.3, 1.1, 0), 2.2)
     this.root.add(this.mesh)
     if (m.kind === 'bull') for (const s of [1, -1]) {
-      const a = new THREE.Mesh(horn.g, horn.m); a.position.set(1.1 - joints.head[0], 1.84 - joints.head[1], 0.06 * s); a.scale.set(1, 1, s); this.bones.head.add(a)
+      const a = new THREE.Mesh(horn.g, horn.m); a.position.set(1.1 - joints.head[0], 1.84 - joints.head[1], 0.06 * s); a.scale.set(0.86, 0.86, 0.86 * s); this.bones.head.add(a)
     }
+    const eyes = new THREE.Mesh(eye.g, eye.m); eyes.position.set(-joints.head[0], -joints.head[1], 0); this.bones.head.add(eyes)
     this.root.scale.setScalar(SCALE[m.kind])
     this.shade = new THREE.Mesh(shade.g, shade.m); this.shade.scale.setScalar(SCALE[m.kind]); this.shade.renderOrder = 1; this.shade.layers.set(1)
   }
@@ -161,10 +183,11 @@ const SIGHT = 260
 /** The moose you can see. */
 export function buildMoose(herd: Herd, river: River) {
   const group = new THREE.Group(), skinM = hide()
-  const horn = { g: antler(), m: patch(new THREE.MeshStandardMaterial({ color: 0x5c4736, roughness: 0.9, side: THREE.DoubleSide }), { key: 'antler', light: 'outgoingLight+=diffuseColor.rgb*uAmb*.35;' }) }
+  const horn = { g: antler(), m: patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }), { key: 'antler', light: 'outgoingLight+=diffuseColor.rgb*uAmb*.35;', vertPars: 'varying vec3 vL;', vert: 'vL=position;', fragPars: 'varying vec3 vL;', color: 'diffuseColor.rgb*=.6+.8*texture2D(tNoise,vL.xz*vec2(1.1,.5)).g;' }) }
+  const eye = { g: mergeGeometries([1, -1].map((s) => new THREE.SphereGeometry(0.026, 10, 8).translate(1.3, 1.758, 0.097 * s))), m: patch(new THREE.MeshStandardMaterial({ color: 0x0a0705, roughness: 0.12 }), { key: 'mooseeye' }) }
   const pg = new THREE.PlaneGeometry(3.4, 2); pg.rotateX(-Math.PI / 2)
   const shade = { g: pg, m: patch(new THREE.MeshBasicMaterial({ color: 0x0b1206, transparent: true, depthWrite: false }), { key: 'mooseshade', vertPars: 'varying vec2 vP;', vert: 'vP=uv*2.-1.;', fragPars: 'varying vec2 vP;', color: 'diffuseColor.a*=.55*smoothstep(1.,.15,length(vP));' }) }
-  const bodies = herd.moose.map((m) => { const b = new Body(m, skinM, horn, shade); group.add(b.root, b.shade); return b })
+  const bodies = herd.moose.map((m) => { const b = new Body(m, skinM, horn, eye, shade); group.add(b.root, b.shade); return b })
   return {
     group,
     update(dt: number, eye: THREE.Vector3) {
@@ -173,6 +196,6 @@ export function buildMoose(herd: Herd, river: River) {
         if (b.root.visible) b.place(dt, river); else b.shade.visible = false
       }
     },
-    dispose() { bodies.forEach((b) => b.drop()); for (const o of [skinM, horn.g, horn.m, shade.g, shade.m]) o.dispose() },
+    dispose() { bodies.forEach((b) => b.drop()); for (const o of [skinM, horn.g, horn.m, eye.g, eye.m, shade.g, shade.m]) o.dispose() },
   }
 }

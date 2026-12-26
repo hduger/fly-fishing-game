@@ -40,7 +40,7 @@ export class Pipeline {
       c=aces(c*uExp*1.55);
       float l=dot(c,vec3(.2126,.7152,.0722)); c=mix(vec3(l),c,1.12);
       c=pow(c,vec3(1./2.2)); c=mix(c,c*c*(3.-2.*c),.16);
-      vec2 q=vUv-.5; c*=1.-uVig*dot(q,q)*.62;
+      vec2 q=vUv-.5; c*=1.-uVig*dot(q,q)*.42;
       c+=(fract(sin(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.012;
       gl_FragColor=vec4(c,1.); }`, this.grade)
 

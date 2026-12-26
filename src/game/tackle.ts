@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { U, patch } from '../render/env'
 import { damp, lerp } from '../world/noise'
 import { GLSL_ZC } from '../world/river'
+import { ON_CORK, buildHand } from './hand'
 import { isMayfly, type FlySpec } from './flies'
 import { N, type FlyLine } from './line'
 
@@ -26,14 +27,14 @@ export class Rod {
     this.geo = new THREE.CylinderGeometry(1, 1, 1, RAD, SEG, true)
     this.pos = this.geo.attributes.position.array as Float32Array
     this.nor = this.geo.attributes.normal.array as Float32Array
-    const blank = patch(new THREE.MeshPhysicalMaterial({ color: 0x1d2a16, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 }), { key: 'blank' })
+    const blank = patch(new THREE.MeshPhysicalMaterial({ color: 0x55371a, roughness: 0.6, specularIntensity: 0.35, clearcoat: 0.22, clearcoatRoughness: 0.18, envMapIntensity: 0.25 }), { key: 'blank' })
     const m = new THREE.Mesh(this.geo, blank)
     m.frustumCulled = false
     this.group.add(m)
 
     const metal = patch(new THREE.MeshStandardMaterial({ color: 0xb9b6ae, roughness: 0.3, metalness: 0.85 }), { key: 'metal' })
     const dark = patch(new THREE.MeshStandardMaterial({ color: 0x2f3532, roughness: 0.38, metalness: 0.7 }), { key: 'metal' })
-    const thread = patch(new THREE.MeshStandardMaterial({ color: 0x7c1f1a, roughness: 0.5 }), { key: 'metal' })
+    const thread = patch(new THREE.MeshStandardMaterial({ color: 0x54201a, roughness: 0.5 }), { key: 'metal' })
     for (let i = 0; i < 9; i++) {
       const g = new THREE.Mesh(new THREE.TorusGeometry(0.0075 - i * 0.0005, 0.0009, 5, 14), metal)
       const wrap = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.022, 7), thread)
@@ -45,8 +46,9 @@ export class Rod {
     // cork grip, seat and reel; local +y runs up the rod
     const cork = patch(new THREE.MeshStandardMaterial({ roughness: 0.9 }), {
       key: 'cork', vertPars: 'varying vec3 vL;', vert: 'vL=position;', fragPars: 'varying vec3 vL;',
-      color: `vec2 q=vec2(atan(vL.z,vL.x)*.35,vL.y*5.); float n=texture2D(tNoise,q).g, h=texture2D(tNoise,q*3.1).g; float seam=smoothstep(.94,1.,abs(fract(vL.y*78.)*2.-1.));
-        diffuseColor.rgb=mix(vec3(.62,.42,.23),vec3(.44,.27,.13),smoothstep(.5,.75,n))*(1.-.55*smoothstep(.62,.7,h))*(1.-.35*seam);`,
+      color: `float an=atan(vL.z,vL.x)*.0135, ring=floor(vL.y*78.+.02); vec2 q=vec2(an*52.+ring*.37,vL.y*46.+ring*.61); float n=texture2D(tNoise,q*.34).g, h=texture2D(tNoise,q*1.35).r, k=texture2D(tNoise,q*vec2(2.2,.7)+.3).g;
+        float seam=smoothstep(.95,1.,abs(fract(vL.y*78.)*2.-1.)), tone=.9+.2*fract(sin(ring*12.9)*43.7);
+        diffuseColor.rgb=mix(vec3(.61,.42,.245),vec3(.49,.315,.165),smoothstep(.35,.72,n))*tone*(1.-.6*smoothstep(.66,.73,h)*smoothstep(.4,.6,k))*(1.-.2*seam)*(.86+.2*k);`,
     })
     const prof = [[0.0, 0.0], [0.0128, 0.002], [0.0142, 0.02], [0.0122, 0.055], [0.0128, 0.1], [0.0135, 0.13], [0.0108, 0.165], [0.0082, 0.178], [0, 0.18]].map((p) => new THREE.Vector2(p[0], p[1]))
     const grip = new THREE.Mesh(new THREE.LatheGeometry(new THREE.SplineCurve(prof).getPoints(40), 22), cork)
@@ -66,10 +68,23 @@ export class Rod {
     reel.add(spool)
     const foot = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.07, 0.012), metal); foot.position.set(0, -0.052, 0.015)
     this.handle.add(reel, foot)
+    // a knob to wind with, on the face of the spool
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.004, 20), metal); plate.position.y = 0.0175
+    const knob = new THREE.Mesh(new THREE.LatheGeometry([[0.0042, 0], [0.0032, 0.003], [0.0036, 0.009], [0.005, 0.014], [0.0042, 0.0175], [0, 0.018]].map(([x, y]) => new THREE.Vector2(x, y)), 14), metal); knob.position.set(0.027, 0.0165, 0)
+    reel.add(plate, knob)
     this.crank = reel
+    const hand = buildHand(ON_CORK); hand.rotation.y = Math.PI; hand.position.y = 0.098; this.handle.add(hand)
+    const run = new THREE.BufferGeometry(); run.setAttribute('position', new THREE.BufferAttribute(this.run, 3).setUsage(THREE.DynamicDrawUsage))
+    this.string = new THREE.Line(run, patch(new THREE.MeshBasicMaterial({ color: 0xa8842a }), { key: 'string', color: 'diffuseColor.rgb*=uAmb*.9+uSunCol*.35;' })); this.string.frustumCulled = false; this.group.add(this.string)
     this.group.add(this.handle)
   }
   readonly crank: THREE.Group
+  /** Fly line from the reel out through every guide. */
+  private string: THREE.Line
+  private run = new Float32Array(33)
+  /** Where it is seen from and how much of the world a pixel covers one metre away, so the tip never thins out to nothing. */
+  readonly look = new THREE.Vector3()
+  px = 0.001
 
   /** (px,py,pz) grip position. `load` is a world-space pull on the tip, in metres of deflection. */
   update(dt: number, grip: THREE.Vector3, el: number, az: number, load: THREE.Vector3, stiff = 14) {
@@ -95,7 +110,7 @@ export class Rod {
     for (let i = 0; i <= SEG; i++) {
       T.subVectors(P[Math.min(i + 1, SEG)], P[Math.max(i - 1, 0)]).normalize()
       A.copy(side).addScaledVector(T, -side.dot(T)).normalize(); B.crossVectors(T, A)
-      const r = lerp(0.0047, 0.0013, Math.pow(i / SEG, 0.8))
+      const r = Math.max(lerp(0.0036, 0.0009, Math.pow(i / SEG, 0.8)), P[i].distanceTo(this.look) * this.px * 0.85)
       for (let j = 0; j <= RAD; j++) {
         const a = (j / RAD) * 6.283, k = (i * (RAD + 1) + j) * 3
         const nx = A.x * Math.cos(a) + B.x * Math.sin(a), ny = A.y * Math.cos(a) + B.y * Math.sin(a), nz = A.z * Math.cos(a) + B.z * Math.sin(a)
@@ -106,19 +121,23 @@ export class Rod {
     this.geo.attributes.position.needsUpdate = this.geo.attributes.normal.needsUpdate = true
     this.guides.forEach((g, i) => {
       const f = 0.27 + 0.73 * Math.pow((i + 1) / 9, 0.72), q = Math.min(SEG - 0.001, f * SEG), i0 = Math.floor(q)
-      const r = lerp(0.0047, 0.0013, Math.pow(f, 0.8))
+      const r = lerp(0.0036, 0.0009, Math.pow(f, 0.8))
       T.subVectors(P[i0 + 1], P[i0]).normalize(); A.copy(side).addScaledVector(T, -side.dot(T)).normalize(); B.crossVectors(T, A)
       const hang = 0.0085 - i * 0.0004
       const basis = new THREE.Matrix4().makeBasis(A, B, T)
       g.quaternion.setFromRotationMatrix(basis)
       g.position.lerpVectors(P[i0], P[i0 + 1], q - i0).addScaledVector(B, hang) // B points to the underside, like the reel
       const w = g.children[0]
-      w.position.set(0, -hang, 0); w.rotation.x = Math.PI / 2; w.scale.set(r * 1.3, 1, r * 1.3)
+      w.position.set(0, -hang, 0); w.rotation.x = Math.PI / 2; w.scale.set(r * 1.16, 1, r * 1.16)
     })
     this.handle.position.copy(grip).addScaledVector(d, -0.04)
     A.copy(side).negate() // d is the rod axis; this puts the reel under the rod and keeps it there past vertical
     this.handle.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(A, d, new THREE.Vector3().crossVectors(A, d)))
     this.tip.copy(P[SEG])
+    this.group.updateMatrixWorld(true)
+    const out = A.set(0, 0.03, 0.05); this.handle.localToWorld(out).toArray(this.run, 0)
+    this.guides.forEach((g, i) => g.position.toArray(this.run, 3 + i * 3)); this.tip.toArray(this.run, 30)
+    this.string.geometry.attributes.position.needsUpdate = true
   }
 }
 
@@ -142,13 +161,13 @@ export class LineRibbon {
     this.geo.setAttribute('su', new THREE.BufferAttribute(s, 2))
     this.geo.setIndex(idx)
     this.mesh = new THREE.Mesh(this.geo, new THREE.ShaderMaterial({
-      side: THREE.DoubleSide, uniforms: this.uniforms,
+      side: THREE.DoubleSide, transparent: true, uniforms: this.uniforms,
       vertexShader: /* glsl */ `attribute vec3 tan; attribute vec2 su; uniform float uPx,uLeader; varying vec2 vS;
         void main(){ vS=su; vec3 d=cameraPosition-position; float l=length(d); vec3 s=normalize(cross(tan,d)); float lead=smoothstep(uLeader-.01,uLeader+.01,su.y);
           float w=max(mix(.0022,.0009,lead),uPx*l*mix(.95,.42,lead)); gl_Position=projectionMatrix*viewMatrix*vec4(position+s*su.x*w,1.); }`,
       fragmentShader: /* glsl */ `uniform vec3 uSunCol,uAmb; uniform float uLeader,uHot; varying vec2 vS;
-        void main(){ float lead=smoothstep(uLeader-.01,uLeader+.01,vS.y); vec3 c=mix(vec3(.93,.72,.13),vec3(.55,.6,.55),lead); c=mix(c,vec3(.95,.2,.06),uHot*(1.-lead));
-          float r=sqrt(max(0.,1.-vS.x*vS.x)); gl_FragColor=vec4(c*(uAmb*.9+uSunCol*(.28+.55*r)),1.); }`,
+        void main(){ float lead=smoothstep(uLeader-.01,uLeader+.01,vS.y); vec3 c=mix(vec3(.93,.72,.13),vec3(.36,.4,.37),lead); c=mix(c,vec3(.95,.2,.06),uHot*(1.-lead));
+          float r=sqrt(max(0.,1.-vS.x*vS.x)); gl_FragColor=vec4(c*(uAmb*.9+uSunCol*(.28+.55*r)),mix(1.,.62,lead)); }`,
     }))
     this.mesh.frustumCulled = false
   }

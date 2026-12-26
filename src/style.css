@@ -31,7 +31,7 @@ h1 { font-size: clamp(3.4rem, 8.5vw, 6.4rem); font-weight: 800; line-height: 0.8
 .slow { max-width: 30rem; margin: 0 0 1.4rem; padding: 0.8rem 1rem; border-radius: 0.4rem; background: var(--gold, #f7c64f); color: #1c2c27; line-height: 1.4; }
 .slow[hidden] { display: none; }
 .beats { border-top: 1px solid var(--line); }
-.beat { display: grid; grid-template-columns: 1fr auto; gap: 0.15rem 1rem; width: 100%; text-align: left; padding: 0.8rem 0.9rem; border-bottom: 1px solid var(--line); transition: background 0.18s; }
+.beat { display: grid; grid-template-columns: 1fr auto; gap: 0.15rem 1rem; width: 100%; text-align: left; padding: 0.8rem 0.9rem; border-bottom: 1px solid var(--line); }
 .beat:hover { background: rgba(246, 239, 220, 0.08); }
 .b-name { font-weight: 700; font-size: 1.18rem; }
 .b-time { opacity: 0.85; }
@@ -63,7 +63,7 @@ h1 { font-size: clamp(3.4rem, 8.5vw, 6.4rem); font-weight: 800; line-height: 0.8
 .tools button[aria-pressed='true'] { background: var(--gold); color: #231a06; }
 .tools [aria-pressed='true'] kbd { border-color: rgba(35, 26, 6, 0.4); }
 .flybox { position: absolute; left: 1.1rem; bottom: 1.1rem; max-width: calc(100vw - 2.2rem); }
-.hatch { font-size: 1rem; margin: 0 0 0.5rem 0.3rem; }
+.hatch { font-size: 1rem; margin: 0 0 0.5rem; width: fit-content; padding: 0.3rem 0.6rem; border-radius: 6px; background: var(--scrim); text-shadow: none; }
 .rig { display: flex; gap: 0.35rem; margin-bottom: 0.5rem; }
 .kinds, .deep { display: flex; align-items: center; border-radius: 6px; background: var(--scrim); font-size: 0.95rem; font-weight: 600; text-shadow: none; }
 .kinds button, .deep button { padding: 0.4rem 0.7rem; border-radius: 6px; font-weight: 600; }
@@ -82,7 +82,7 @@ h1 { font-size: clamp(3.4rem, 8.5vw, 6.4rem); font-weight: 800; line-height: 0.8
 .coach { position: absolute; left: 50%; bottom: 11.4rem; transform: translateX(-50%); width: max-content; max-width: min(34rem, 90vw); text-align: center; text-wrap: balance; font-size: 1.12rem; font-weight: 600; line-height: 1.35; padding: 0.55rem 1rem; border-radius: 6px; background: var(--scrim); opacity: 0; transition: opacity 0.35s; text-shadow: none; }
 .coach.on { opacity: 1; }
 @media (min-width: 76rem) { .coach { bottom: 1.6rem; left: max(50%, 52.5rem); } } /* clear of the fly box */
-.toast { position: absolute; left: 50%; top: 14%; transform: translate(-50%, -6px); font-size: clamp(1.5rem, 2.6vw, 2.1rem); font-weight: 750; width: max-content; max-width: 90vw; text-align: center; text-wrap: balance; opacity: 0; transition: opacity 0.3s, transform 0.3s; }
+.toast { position: absolute; left: 50%; top: 14%; transform: translate(-50%, -6px); font-size: clamp(1.5rem, 2.6vw, 2.1rem); font-weight: 750; width: max-content; max-width: 90vw; text-align: center; text-wrap: balance; padding: 0.35rem 1.1rem 0.45rem; border-radius: 10px; background: var(--scrim); text-shadow: none; opacity: 0; transition: opacity 0.3s, transform 0.3s; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 .toast.bad { color: #ffb39e; }
 .touch { display: none; }

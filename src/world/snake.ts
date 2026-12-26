@@ -140,7 +140,7 @@ export const SNAKE: Beat[] = [
     light: {
       sunAz: -112, sunEl: 34, sun: 0xffecd0, sunI: 3.9, sky: 0xa9caec, ground: 0x6a6546, ambI: 1.3,
       zenith: 0x2a66ae, horizon: 0xcfe0e8, fog: 0xa9c2d6, fogSun: 0xffe9c8, fogD: 0.00062,
-      mist: 0.22, clouds: 0.34, exposure: 1.02, absorb: [0.46, 0.12, 0.15], scatter: 0x176a60, aspen: 0.55,
+      mist: 0.22, clouds: 0.34, exposure: 1.2, absorb: [0.27, 0.115, 0.13], scatter: 0x1f504c, aspen: 0.55,
     },
   },
   {
@@ -158,7 +158,7 @@ export const SNAKE: Beat[] = [
     light: {
       sunAz: 142, sunEl: 41, sun: 0xfff1da, sunI: 4, sky: 0xb2d2f2, ground: 0x5f7046, ambI: 1.4,
       zenith: 0x2461ad, horizon: 0xc4dcec, fog: 0xaac8e0, fogSun: 0xe9eff0, fogD: 0.00032,
-      mist: 0, clouds: 0.4, exposure: 0.92, absorb: [0.34, 0.105, 0.14], scatter: 0x2a6a4c, aspen: 0.12, lift: -0.1,
+      mist: 0, clouds: 0.33, exposure: 1.1, absorb: [0.22, 0.095, 0.115], scatter: 0x2b524d, aspen: 0.12, lift: -0.1,
     },
   },
 ]

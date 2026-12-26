@@ -75,6 +75,8 @@ The game watches its own frame rate and trades detail for speed: resolution firs
 - `src/ui/throat.ts`: their growls and roars, worked out from how a throat makes sound
 - `src/world/beats.ts`: the rivers (currents, rocks, light, where trout hold)
 - `src/world/snake.ts`: the two long rivers, described at points along the walk and blended between them. `longland.ts` builds their ground, and `longlife.ts` grows trees, grass, weed and stones around you as you go.
+- `src/world/foliage.ts`: how trees, brush and grass are grown, painted and lit. `plants.ts` and `longlife.ts` decide where they stand.
+- `src/world/terrain.ts`: the riverbed, banks, mountains and sky. `river.ts` gives their shape.
 - `src/world/herd.ts`: what the moose do all day. `src/beasts/moose.ts` draws them.
 - `src/fish/`: trout anatomy, skin painting and behaviour
 - `src/render/`: water shader and image pipeline

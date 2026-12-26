@@ -93,16 +93,16 @@ export class River {
     y += 0.1 * smooth(0, 1.5, nb) * N.at(x * 0.7, z * 0.7)
     const v = Math.max(0, nb - 7)
     if (v > 0) {
-      y += Math.pow(v / 60, 1.5) * 9 * (0.75 + 0.5 * N.at(x * 0.012, z * 0.012))
+      y += Math.pow(Math.min(v, 150) / 60, 1.5) * 9 * (0.75 + 0.5 * N.at(x * 0.012, z * 0.012))
       y += N.fbm(x * 0.025, z * 0.025, 3) * Math.min(v * 0.045, 3)
       const r = Math.hypot(x, z)
       if (r > 120) {
         // valley walls, then one big massif closing the head of the valley
         const wall = smooth(150, 950, r) * smooth(35, 430, nb)
-        const ridge = N.ridged(x * 0.0011 + 3.1, z * 0.0011 + 7.7, 4)
-        y += wall * (90 + 430 * Math.pow(ridge, 1.35))
-        const d = Math.hypot(x + 1500, z + 700) / 620
-        y += 560 * Math.exp(-d * d) * (0.45 + 0.8 * N.ridged(x * 0.0019, z * 0.0019, 4))
+        const big = N.range(x * 0.00125 + 3.1, z * 0.00125 + 7.7)
+        y += wall * (70 + 640 * Math.pow(big, 1.3))
+        const d = Math.hypot(x + 1500, z + 700) / 640
+        if (d < 2.4) y += 520 * Math.exp(-d * d) * (0.42 + 0.75 * N.range(x * 0.0021, z * 0.0021))
       }
     }
     return y
@@ -128,8 +128,8 @@ export class River {
     if (v > 0) {
       y += N.fbm(x * 0.025, z * 0.025, 3) * Math.min(v * 0.03, h[2] > 100 ? 2.4 : 0.9)
       const wall = smooth(h[0], h[1], nb)
-      if (wall > 0) y += wall * h[2] * (0.22 + 0.95 * Math.pow(N.ridged(x * 0.0013 + 3.1, z * 0.0013 + 7.7, 4), 1.35)) + smooth(h[0], h[0] * 2.6, nb) * h[2] * 0.09 * (1 + N.at(x * 0.006, z * 0.006))
-      if (nb > 120) for (const p of l.peaks) { const d = Math.hypot(x - p.x, z - p.z) / p.r; if (d < 2.6) y += p.h * Math.exp(-d * d) * (0.45 + 0.8 * N.ridged(x * 0.0019, z * 0.0019, 4)) * smooth(120, 500, nb) }
+      if (wall > 0) y += wall * h[2] * (0.16 + 1.1 * Math.pow(N.range(x * 0.0013 + 3.1, z * 0.0013 + 7.7), 1.25)) + smooth(h[0], h[0] * 2.6, nb) * h[2] * 0.09 * (1 + N.at(x * 0.006, z * 0.006))
+      if (nb > 120) for (const p of l.peaks) { const d = Math.hypot(x - p.x, z - p.z) / p.r; if (d < 2.6) y += p.h * Math.exp(-d * d) * (0.42 + 0.8 * N.range(x * 0.0023, z * 0.0023)) * smooth(120, 500, nb) }
     }
     return y
   }

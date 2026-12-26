@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { patch } from '../render/env'
-import { Noise, rng } from './noise'
+import { Noise, rng, smooth } from './noise'
 import { zc, type River } from './river'
 
 export function boulder(seed: number, detail: number) {
@@ -16,7 +16,9 @@ export function boulder(seed: number, detail: number) {
     let k = 1
     for (const c of cuts) { const d = v.dot(c.n); if (d > c.d) k = Math.min(k, c.d / d + (1 - c.d / d) * 0.22) } // worn, not razor-cut, facets
     k += 0.15 * N.at(v.x * 1.4 + v.z, v.y * 1.4 + 5) + 0.055 * N.at(v.x * 4 + 9, v.z * 4 + v.y * 3) + 0.022 * N.at(v.x * 11, v.y * 11 + v.z * 9)
-    v.multiplyScalar(k)
+    // broad at the foot, so it sits in the bed instead of balancing on it
+    const low = smooth(0.15, -0.7, v.y), foot = 1 + low * ((1.14 - 0.12 * v.y) / Math.max(0.42, Math.sqrt(1 - v.y * v.y)) - 1)
+    v.multiplyScalar(k); v.x *= foot; v.z *= foot
     p.setXYZ(i, v.x, v.y, v.z)
   }
   g.computeVertexNormals()
@@ -26,7 +28,7 @@ export function boulder(seed: number, detail: number) {
 /** Granite, with moss and lichen on top and a wet band at the waterline. */
 export function rockMaterial() {
   return patch(new THREE.MeshStandardMaterial({ roughness: 0.95 }), {
-    key: 'rock', vertPars: 'varying vec3 vL; varying float vI;',
+    key: 'rock', shade: true, vertPars: 'varying vec3 vL; varying float vI;',
     vert: 'vL=position; vI=fract(sin(dot(instanceMatrix[3].xz,vec2(12.99,78.23)))*4375.5);',
     fragPars: 'varying vec3 vL; varying float vI; uniform sampler2D tRock,tRockM,tMoss,tMossM; float rWet,rRough; vec3 rN;',
     color: /* glsl */ `{
@@ -57,11 +59,11 @@ export function rockMaterial() {
         float up=smoothstep(.35,.8,dn.y);
         c=mix(c,vec3(.085,.12,.03)*(.6+.9*f.g),up*smoothstep(.5,.66,t.g+.05)*smoothstep(.2,.5,vW.y)*.85);
       }
-      rWet=1.-smoothstep(.03,.2,vW.y+(t.r-.5)*.16);
-      c*=mix(1.,.42,rWet*step(0.,vW.y)); c=mix(c,c*vec3(.8,.85,.55),step(vW.y,0.)*.6);
+      rWet=1.-smoothstep(.02,.13,vW.y+(t.r-.5)*.16);
+      c*=mix(1.,.58,rWet*step(0.,vW.y)); c=mix(c,vec3(dot(c,vec3(.35,.5,.15)))*vec3(.74,.68,.42)*(.42+.5*t.g),smoothstep(.03,-.1,vW.y)*.9);
       diffuseColor.rgb=c;
     }`,
-    rough: 'roughnessFactor=mix(rRough,.28,rWet);',
+    rough: 'roughnessFactor=mix(rRough,.46,rWet);',
     normal: /* glsl */ `if(uPhoto>.5) normal=normalize(normal+(viewMatrix*vec4(rN,0.)).xyz*1.7); else { vec2 e=vec2(.004,0.); vec2 u=vL.xz*1.6+vL.y; float h=texture2D(tNoise,u).g; vec2 d=vec2(texture2D(tNoise,u+e.xy).g-h,texture2D(tNoise,u+e.yx).g-h);
       normal=normalize(normal-(viewMatrix*vec4(d.x,0.,d.y,0.)).xyz*5.); }`,
   })
@@ -75,13 +77,33 @@ export function driftLog() {
     const y = p.getY(i), a = Math.atan2(p.getZ(i), p.getX(i)), k = 1 + 0.14 * N.at(a * 2, y * 0.8) + 0.05 * N.at(a * 9, y * 0.5)
     p.setX(i, p.getX(i) * k + Math.sin(y * 0.4) * 0.12); p.setZ(i, p.getZ(i) * k)
   }
-  log.computeVertexNormals()
+  // broken off short at the top, with stubs where limbs were, and the root plate still on
+  const lift = (x: number, z: number) => 0.22 * N.at(x * 9, z * 9) + 0.12 * N.at(x * 24, z * 24 + 3)
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 4.2) p.setY(i, p.getY(i) + lift(p.getX(i), p.getZ(i)) * 1.6)
+  const parts: THREE.BufferGeometry[] = [log], r = rng(17)
+  const limb = (pts: THREE.Vector3[], a: number, b: number) => {
+    const n = 7, g = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), n, 1, 7), q = g.attributes.position, c = new THREE.Vector3(), path = g.parameters.path, v = new THREE.Vector3()
+    for (let i = 0; i <= n; i++) { path.getPointAt(i / n, c); for (let j = 0; j <= 7; j++) { const k = i * 8 + j; v.fromBufferAttribute(q, k).sub(c).multiplyScalar((a + (b - a) * (i / n)) * (0.85 + r() * 0.3)).add(c); q.setXYZ(k, v.x, v.y, v.z) } }
+    parts.push(g)
+  }
+  for (let i = 0; i < 9; i++) {
+    const y = -1.6 + i * 0.66 + r() * 0.3, a = i * 2.4 + r(), l = 0.14 + Math.pow(r(), 2) * 0.75, d = new THREE.Vector3(Math.cos(a), 0.55 + r() * 0.5, Math.sin(a)), o = new THREE.Vector3(Math.sin(y * 0.4) * 0.12, y, 0)
+    limb([o, o.clone().addScaledVector(d, 0.12 + l * 0.5), o.clone().addScaledVector(d, 0.14 + l).add(new THREE.Vector3((r() - 0.5) * 0.1, -0.06 * l, (r() - 0.5) * 0.1))], 0.045 + r() * 0.02, 0.014)
+  }
+  for (let i = 0; i < 13; i++) {
+    const a = (i / 13) * 6.283 + r() * 0.4, l = 0.42 + r() * 0.55, x = Math.cos(a), z = Math.sin(a), o = new THREE.Vector3(-0.12, -3.75, 0)
+    limb([o, new THREE.Vector3(-0.12 + x * 0.27, -4.12, z * 0.27), new THREE.Vector3(-0.12 + x * l * 0.75, -4.32 - r() * 0.12, z * l * 0.75), new THREE.Vector3(-0.12 + x * l + (r() - 0.5) * 0.25, -4.34 - r() * 0.3, z * l + (r() - 0.5) * 0.25)], 0.11 + r() * 0.05, 0.016)
+  }
+  const whole = mergeGeometries(parts)
+  whole.computeVertexNormals()
   const wood = patch(new THREE.MeshStandardMaterial({ roughness: 0.9 }), {
     key: 'log', vertPars: 'varying vec3 vL;', vert: 'vL=position;', fragPars: 'varying vec3 vL;',
     color: /* glsl */ `float a=atan(vL.z,vL.x); float g=texture2D(tNoise,vec2(a*.9,vL.y*.05)).g, g2=texture2D(tNoise,vec2(a*3.,vL.y*.12)).r;
-      diffuseColor.rgb=mix(vec3(.15,.12,.095),vec3(.44,.39,.32),g*.7+g2*.4)*mix(1.,.4,1.-smoothstep(.02,.16,vW.y));`,
+      float crack=smoothstep(.3,.24,texture2D(tNoise,vec2(a*2.2+.3,vL.y*.035)).r), bark=smoothstep(.56,.62,texture2D(tNoise,vec2(a*.22+.1,vL.y*.07)).g);
+      vec3 grey=mix(vec3(.13,.115,.1),vec3(.36,.335,.3),g*.7+g2*.45)*(1.-.6*crack); vec3 rind=vec3(.1,.075,.055)*(.5+1.1*texture2D(tNoise,vec2(a*2.6,vL.y*.55)).g);
+      diffuseColor.rgb=mix(grey,rind,bark*.9)*mix(1.,.4,1.-smoothstep(.02,.16,vW.y));`,
   })
-  return { log, wood }
+  return { log: whole, wood }
 }
 
 export function buildRocks(river: River, eye: THREE.Vector3) {
@@ -115,7 +137,7 @@ export function buildRocks(river: River, eye: THREE.Vector3) {
     const s = deep ? 0.12 + Math.pow(r(), 3) * 0.3 : 0.08 + Math.pow(r(), 4) * 0.62
     const y = river.height(x, z)
     if (deep && -y < s * 0.9) continue
-    put(x, y + s * 0.12, z, s, 0.6 + r() * 0.25)
+    put(x, y - s * 0.02, z, s, 0.6 + r() * 0.25)
   }
   lists.forEach((l, i) => {
     if (!l.length) return
